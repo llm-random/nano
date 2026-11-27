@@ -1,7 +1,7 @@
 # AME inference analysis: plan
 
 **Status: decisions settled 2026-11-27 (Maciej), including the second format (resume checkpoints).
-P0 is being built on branch `ame_export` (worktree `~/code/nano-ame-export`). Step 1 is done; see
+P0 is being built on branch `ame_export` (worktree `~/code/nano-ame-export`). Steps 1-10 are done (step 5 waits for a LEM GPU); see
 [Records](#records). W&B rewind turned out to be unavailable, so R3 waits for Maciej's decision.** P0 covers the two checkpoint formats,
 the converter, continuation after a failure, and the training-side changes, and has a step-by-step
 [implementation plan](#implementation-plan-p0). The evaluation phases P1–P3 are
@@ -414,6 +414,59 @@ The converter is built first, for two reasons: the baselines need it as soon as 
 - **W&B fork: not available either:** "Forking is in private preview".
 - **A plain resume works.** With `resume="must"`, the same id, and steps already logged sent again, W&B drops those re-logged steps silently: the old rows stay, and logging continues after the last row.
 - **R3 is on hold** until Maciej decides how a continuation should treat W&B.
+
+**Step 2 (`76945971`).** `src/core/export.py`: the format, the strict writer and `load_export`. 14 tests.
+
+**Step 3 (`7793f087`).** The converter, `scripts/convert_checkpoint.py`, and real fixtures written by the save code.
+- **Layouts covered:** 1 process at mp=1; dense; AME without the controller; 4 gloo ranks with DDP at mp=4 and at mp=2/dp=2; 4 ranks with FSDP2 + DCP at mp=4.
+- **Result:** every conversion reproduces the saved model's logits bitwise.
+- **Departure from the plan:** a swapped q/k pair in a v1 sidecar has identical shapes, so no file-level check can see it. Only computing with the export catches it, and the test now shows exactly that. In v2 the names are authoritative.
+
+**Step 4 (`b8d73a32`).** `src/core/holdout.py` and `scripts/eval_holdout.py`. They replay the trainer's own loss code and arithmetic: per-chunk means in the logits' dtype, summed, ranks averaged. That is why a logged `final_ce` is bf16-quantized.
+- **Result:** a real `main.py` CPU run, converted, reproduces its logged `final_ce` within 1e-6, for AME at mp=1 and for dense.
+- **Bug found and fixed:** `training_numerics` now records what took effect, not what the config asked. `tiny_local` declares FSDP2, but without CUDA `main.py` neither wraps the model nor autocasts.
+
+**`e6a9f8e1`.** Two fixes found by converting the real W&B configs.
+- **Import order.** A fresh process imported the model code for the first time inside `torch.device("meta")`, which tripped a circular import of `torch._dynamo`. Every `_target_` is now imported first, and a fresh-process CLI test covers it.
+- **Where `final_ce` lives.** The W&B summary holds it as `steps/final_ce`.
+
+**Step 5.**
+- **Configs:** today's code builds all five runs' W&B configs: AME h12 1104M parameters (24 banks), dense h12 184M, AME h20 3163M (40 banks).
+- **Conversions** ran on LEM's CPU partition (job 6454528), all self-checks passing. The 4-GPU h20 conversion peaked at 63 GB of RAM.
+
+| Run | Source layout | Convert |
+|---|---|---|
+| `std_ame_h12_lr8` (11-21) | 1 GPU, `torch.save` + v1 sidecar | 33 s |
+| `std_dense_h12_lr8` (11-21) | 1 GPU, `torch.save` | 8 s |
+| `s2c_ps_h20_lr7.0` (11-09) | 4 GPUs, DCP + 4 v1 sidecars | 111 s |
+| `std_ame_h12_lr8_v4` (baseline) | 1 GPU, `torch.save` + v1 sidecar | 30 s |
+| `std_dense_h12_lr8_v3` (baseline) | 1 GPU, `torch.save` | 8 s |
+
+- **The GPU holdout replay** (job 6454529, 1 GPU, 1 h) waits in LEM's queue, estimated 2026-11-30.
+- **Entropy cannot stand in.** Its FineWeb is a different copy (`fineweb/train`; LEM reads `fineweb-edu/train/train`), so it could not replay LEM's logged numbers, and its H100 node is busy with the gate runs.
+
+**Step 6 (`d91e0c17`).** T1: `config.yaml` and the `meta.json` manifest in every checkpoint folder. A CPU run with periodic saves shows all three folders carry them.
+
+**Step 7 (`a4660200`, `9fc84d51`).** T2: v2 sidecars.
+- **Tests:** saved at mp=4 on 4 ranks, loaded at mp=4, 2 and 1 and in one process. Masters and moments come back exact, and the step after the load equals the uninterrupted run (float64, 1e-12).
+- **Existing test updated:** `test_memory_parallel.py`'s round-trip layout assertion moved from one sidecar per rank to one per slice, the layout T2 specifies.
+
+**Step 8 (`32e69219`).** T3: DCP for every `nano` save, and loading that dispatches on the format.
+- **Tests:** a 1-process checkpoint loads on 4 gloo ranks (DDP at mp=4, FSDP2 at mp=2), and a 4-rank FSDP2 one loads in 1 process, all with bitwise logits. A legacy file still loads.
+- **Two strictness gaps found and closed:**
+  - torch's `set_state_dict` reports the memory-parallel banks as missing for a DDP-wrapped model. The load now runs non-strict, and `_strict_except_banks` applies strictness to everything except the banks.
+  - DCP reads only the keys it is asked for, so a checkpoint holding tensors the model lacks would have loaded with those tensors dropped. Such a checkpoint is now refused up front.
+
+**Step 9 (`b33db48a`).** R1: format 2 written. That covers the `.tmp` → rename protocol, per-rank random state, `trainer_state.pt`, flushing before saving, and `trainer.checkpoint.save.keep_last` (default 2, typed, ≥ 1) with the end-of-run cleanup.
+- **Tests:** a finished run keeps only its final checkpoint, with every format-2 file listed in its manifest. A stale `.tmp` is cleared, and another run's folder is left untouched.
+- **Rotation and kill timing:** rotation runs after a newer checkpoint is complete, so a run killed at that moment can briefly hold `keep_last + 1` checkpoints. The test therefore kills after the rotation.
+- **Existing tests adjusted:** the T1 test and the smoke test's resume test relied on periodic checkpoints outliving a finished run. They now read them from a twin killed mid-run (`tests/run_helpers.py`).
+- **Typed-config test:** `run_config` and `code_commit` join its runtime-injected fields.
+
+**Step 10 (`fb9ca493`).** R2: `trainer.checkpoint.resume` and `resume_allow` (typed); the checks; restoring the 100-step windows, the token counts and the random state.
+- **Tests:** the checks are unit-tested. A `main.py` run killed after step 8 is picked up by `resume: auto` and finishes. A changed learning rate is refused, with the key named.
+
+**Step 11, R3: stopped, waiting for Maciej's decision on W&B** (rewind and fork unavailable; see step 1).
 
 ### Validation
 
