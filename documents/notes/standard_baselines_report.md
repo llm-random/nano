@@ -1,7 +1,8 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-27 14:35 CET):** the two h12 runs are running on LEM, since 14:06 and
-14:08, and both passed their start checks (Log). The other eight are queued, PENDING.
+**Status (2026-11-27 17:40 CET):** three runs are running on LEM, and all three passed
+their start checks (Log): the two h12 runs, since 14:06 and 14:08, and the 4-GPU AME h16
+twin, since 17:11. The other seven are queued, PENDING.
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -25,7 +26,7 @@ sooner, and comparing each pair shows what the GPU count changes
 | `dense_h16` | v3 | 2⁻⁹ | 8B (7630) | 16 × 32 | 24 h | ~14 h, 6.27 s/step | 6449448 | | PENDING | |
 | `ame_h20` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 × 128 | 72 h | ~50 h, ~12 s/step | 6449449 | | PENDING | |
 | `dense_h20` | v3 | 2⁻⁹ | 16B (15259) | 4 × 128 | 72 h | ~47 h, ~11 s/step | 6449450 | | PENDING | |
-| `ame_h16_4gpu` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~4 h, ~1.85 s/step | 6449479 | | PENDING | |
+| `ame_h16_4gpu` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~4 h, ~1.85 s/step | 6449479 | `8etlkkts` | RUNNING since 11-27 17:11 | |
 | `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | | PENDING | |
 | `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | | PENDING | |
 | `dense_h20_4gpu` | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11 h, 2.52 s/step | 6449482 | | PENDING | |
@@ -168,3 +169,14 @@ numerics:
     dense 309k.
   - At the mean s/step with evals (4.03 and 3.60), AME ends about 18:30 and dense about
     18:00.
+- **2026-11-27, 17:11–17:40.** `ame_h16_4gpu` (`8etlkkts`) started on node r14-1 at 17:11
+  and passed the start check:
+  - step-0 loss 11.25;
+  - 1.873 s/step, the median from step 20 (expected ~1.85);
+  - no non-finite loss, to step 473;
+  - clipping only in the first 98 steps (35 of them), as the h12 runs clip only in their
+    first 28; eval loss 3.92 at step 400;
+  - the banks hold 0.412B parameters per GPU.
+  - Of the AME readouts, α, β, τ and horizon are logged. Attention entropy and top-8 mass are
+    not, a known gap of sharded runs, so the 1-GPU against 4-GPU comparison cannot use them.
+  - At the mean s/step with evals (2.00), it ends about 21:30.
