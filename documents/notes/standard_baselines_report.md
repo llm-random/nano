@@ -1,8 +1,9 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-27 21:35 CET):** three runs are done: both h12 runs, where AME trails
-dense by 0.070 ([below](#ame-against-dense)), and the 4-GPU AME h16 twin, `final_ce` 2.8848,
-whose 1-GPU pair is still queued. Nothing is running; the other seven are queued, PENDING.
+**Status (2026-11-28 00:45 CET):** all ten have started. Three are done: both h12 runs,
+where AME trails dense by 0.070 ([below](#ame-against-dense)), and the 4-GPU AME h16 twin,
+`final_ce` 2.8848. The other seven have been running since 00:00–00:06 and passed their start
+checks (Log). The last run should end about 2026-11-30 07:00.
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -22,14 +23,14 @@ sooner, and comparing each pair shows what the GPU count changes
 |---|---|---|---|---|---|---|---|---|---|---:|
 | `ame_h12` | v4 | 2⁻⁸, banks 4× | 4B (3815) | 32 × 16 | 7 h | ~4.5 h, 3.9 s/step | 6449445 | `b4jgmwco` | COMPLETED 11-27 18:26, 4.34 h | 3.1445 |
 | `dense_h12` | v3 | 2⁻⁸ | 4B (3815) | 32 × 16 | 7 h | ~4 h, 3.45 s/step | 6449446 | `m8iemgcw` | COMPLETED 11-27 17:55, 3.77 h | 3.0664 |
-| `ame_h16` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 16 × 32 | 24 h | ~15.5 h, 7.1 s/step | 6449447 | | PENDING | |
-| `dense_h16` | v3 | 2⁻⁹ | 8B (7630) | 16 × 32 | 24 h | ~14 h, 6.27 s/step | 6449448 | | PENDING | |
-| `ame_h20` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 × 128 | 72 h | ~50 h, ~12 s/step | 6449449 | | PENDING | |
-| `dense_h20` | v3 | 2⁻⁹ | 16B (15259) | 4 × 128 | 72 h | ~47 h, ~11 s/step | 6449450 | | PENDING | |
+| `ame_h16` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 16 × 32 | 24 h | ~15.5 h, 7.1 s/step | 6449447 | `epfihxym` | RUNNING since 11-28 00:00 | |
+| `dense_h16` | v3 | 2⁻⁹ | 8B (7630) | 16 × 32 | 24 h | ~14 h, 6.27 s/step | 6449448 | `l8anei0x` | RUNNING since 11-28 00:00 | |
+| `ame_h20` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 × 128 | 72 h | ~50 h, ~12 s/step | 6449449 | `na8p88rh` | RUNNING since 11-28 00:01 | |
+| `dense_h20` | v3 | 2⁻⁹ | 16B (15259) | 4 × 128 | 72 h | ~47 h, ~11 s/step | 6449450 | `98hxvvhv` | RUNNING since 11-28 00:04 | |
 | `ame_h16_4gpu` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~4 h, ~1.85 s/step | 6449479 | `8etlkkts` | COMPLETED 11-27 21:23, 4.20 h | 2.8848 |
-| `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | | PENDING | |
-| `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | | PENDING | |
-| `dense_h20_4gpu` | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11 h, 2.52 s/step | 6449482 | | PENDING | |
+| `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | `euohd18e` | RUNNING since 11-28 00:06 | |
+| `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | `vmoh0pel` | RUNNING since 11-28 00:05 | |
+| `dense_h20_4gpu` | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11 h, 2.52 s/step | 6449482 | `epkgui9l` | RUNNING since 11-28 00:06 | |
 
 The first six use one H100 each. The `_4gpu` twins use one whole node each (4 H100), with
 FSDP2 and bf16 from its mixed precision; AME's banks are column-sharded over the four GPUs.
@@ -235,3 +236,27 @@ numerics:
   - the sharded checkpoint and the four bank shards (23 GB in all) are saved, and the log
     shows no error.
   - Its 1-GPU pair, `ame_h16`, is still queued; the comparison waits for it.
+- **2026-11-28, 00:00–00:45.** The other seven jobs started between 00:00 and 00:06. The
+  three 1-GPU runs `ame_h16`, `dense_h16` and `dense_h20` share node r18-10. All seven passed
+  the start check:
+
+  | Config | W&B | Step-0 loss | s/step, median from step 20 (expected) | Last clipped step | Ends about |
+  |---|---|---:|---|---:|---|
+  | `ame_h16` | `epfihxym` | 11.25 | 6.948 (7.1) | 110 | 11-28 15:20 |
+  | `dense_h16` | `l8anei0x` | 11.1875 | 6.151 (6.27) | 99 | 11-28 13:40 |
+  | `ame_h20` | `na8p88rh` | 11.125 | 12.45 (~12) | 115 | 11-30 07:00 |
+  | `dense_h20` | `98hxvvhv` | 11.25 | 11.37 (~11) | 115 | 11-30 02:15 |
+  | `dense_h16_4gpu` | `euohd18e` | 11.1875 | 1.530 (~1.5) | 121 | 11-28 03:35 |
+  | `ame_h20_4gpu` | `vmoh0pel` | 11.125 | 3.080 (3.1) | 108 | 11-28 13:45 |
+  | `dense_h20_4gpu` | `epkgui9l` | 11.25 | 2.560 (2.52) | 135 | 11-28 11:25 |
+
+  - No run has a non-finite loss, and each clips only in warmup.
+  - Each twin's step-0 loss equals its 1-GPU run's, as the shared initialization predicts.
+  - The 1-GPU AME runs log every readout. `ame_h20_4gpu` logs α, β, τ and horizon, but not
+    entropy or top-8 mass.
+  - `ame_h16`, the tightest run in memory, has passed 221 steps and two evals. Peak memory
+    is logged only at the end.
+  - The end times assume a mean s/step 4% over the median, as in `ame_h16_4gpu`. The 1-GPU
+    h20 runs take about 55 h and 50 h, inside their 72 h limit.
+  - The LEM file quota at 00:32: 920,963 files, 48k fewer than on 11-27 at 12:19, and still
+    over the soft limit. Its grace ends 12-02 20:43, after the last run's expected end.
