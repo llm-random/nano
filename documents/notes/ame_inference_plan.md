@@ -1,7 +1,8 @@
 # AME inference analysis: plan
 
 **Status: decisions settled 2026-11-27 (Maciej), including the second format (resume checkpoints).
-P0 is ready to build on branch `ame_export`. Nothing built yet.** P0 covers the two checkpoint formats,
+P0 is being built on branch `ame_export` (worktree `~/code/nano-ame-export`). Step 1 is done; see
+[Records](#records). W&B rewind turned out to be unavailable, so R3 waits for Maciej's decision.** P0 covers the two checkpoint formats,
 the converter, continuation after a failure, and the training-side changes, and has a step-by-step
 [implementation plan](#implementation-plan-p0). The evaluation phases P1–P3 are
 [scoped](#later-the-evaluation-phases); each gets its own detailed plan once P0 is done.
@@ -401,6 +402,18 @@ The converter is built first, for two reasons: the baselines need it as soon as 
     - Run the CPU gate, the slow CPU tests and `black --check --extend-exclude='\.ipynb$' .`, and compare them with step 1.
     - Update the status, what was built, and anything that departs from the plan. Commit on `ame_main`, then cherry-pick onto `ame_export`.
     - Report: what was built, test counts before and after, the commits, what is left open.
+
+### Records
+
+**Step 1 (2026-11-27).**
+- **Worktree:** `~/code/nano-ame-export` on `ame_export`, cut from `ame_main` at `e5ab45cb`.
+- **Baseline on the untouched tree:** CPU gate 580 passed, 0 skipped, 0 failed, 0 errors; slow CPU tests 7 passed, 0 failed. Counted from pytest's progress line: `pytest.ini` already passes `-q`, and a second `-q` hides the summary line.
+- **DCP without a process group (torch 2.7.1): works.** `dcp.save` and `dcp.load` fall back to single-process mode, with a warning. Weights, AdamW and the scheduler round-trip exactly, and a weights-only `ModelState` load works.
+- **wandb 0.23.1 commits:** `run.log(data, step=s)` without `commit` keeps row `s` open until a higher step arrives, so several flushes in one step merge into one row. `commit=True` writes the row at once and moves W&B past `s`.
+- **W&B rewind: not available.** Tried on a scratch run in `ideas_cv/llm-random-test` (`q2agarb6`): "Rewind is in private preview -- contact support@wandb.com to enable it."
+- **W&B fork: not available either:** "Forking is in private preview".
+- **A plain resume works.** With `resume="must"`, the same id, and steps already logged sent again, W&B drops those re-logged steps silently: the old rows stay, and logging continues after the last row.
+- **R3 is on hold** until Maciej decides how a continuation should treat W&B.
 
 ### Validation
 
