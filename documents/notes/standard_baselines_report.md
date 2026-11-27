@@ -1,8 +1,8 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-27 17:40 CET):** three runs are running on LEM, and all three passed
-their start checks (Log): the two h12 runs, since 14:06 and 14:08, and the 4-GPU AME h16
-twin, since 17:11. The other seven are queued, PENDING.
+**Status (2026-11-27 18:10 CET):** `dense_h12` is done, `final_ce` 3.0664. Two runs are
+running on LEM and passed their start checks (Log): `ame_h12`, since 14:06, and the 4-GPU
+AME h16 twin, since 17:11. The other seven are queued, PENDING.
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -21,7 +21,7 @@ sooner, and comparing each pair shows what the GPU count changes
 | Config | Recipe | LR | Tokens (steps) | Micro-batch × steps | Limit | Expected | Job | W&B | State | `final_ce` |
 |---|---|---|---|---|---|---|---|---|---|---:|
 | `ame_h12` | v4 | 2⁻⁸, banks 4× | 4B (3815) | 32 × 16 | 7 h | ~4.5 h, 3.9 s/step | 6449445 | `b4jgmwco` | RUNNING since 11-27 14:06 | |
-| `dense_h12` | v3 | 2⁻⁸ | 4B (3815) | 32 × 16 | 7 h | ~4 h, 3.45 s/step | 6449446 | `m8iemgcw` | RUNNING since 11-27 14:08 | |
+| `dense_h12` | v3 | 2⁻⁸ | 4B (3815) | 32 × 16 | 7 h | ~4 h, 3.45 s/step | 6449446 | `m8iemgcw` | COMPLETED 11-27 17:55, 3.77 h | 3.0664 |
 | `ame_h16` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 16 × 32 | 24 h | ~15.5 h, 7.1 s/step | 6449447 | | PENDING | |
 | `dense_h16` | v3 | 2⁻⁹ | 8B (7630) | 16 × 32 | 24 h | ~14 h, 6.27 s/step | 6449448 | | PENDING | |
 | `ame_h20` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 × 128 | 72 h | ~50 h, ~12 s/step | 6449449 | | PENDING | |
@@ -180,3 +180,10 @@ numerics:
   - Of the AME readouts, α, β, τ and horizon are logged. Attention entropy and top-8 mass are
     not, a known gap of sharded runs, so the 1-GPU against 4-GPU comparison cannot use them.
   - At the mean s/step with evals (2.00), it ends about 21:30.
+- **2026-11-27, 17:55.** `dense_h12` completed in 3.77 h and passed the end check:
+  - `final_ce` 3.0664 over 8,192 samples;
+  - the mean train loss over the last 500 steps is 3.0388;
+  - all 3815 steps logged, with no non-finite loss;
+  - peak memory 51.6 GiB;
+  - the final checkpoint is saved (`checkpoint/6449446/0/step_3814/`), and the log shows no
+    error.
