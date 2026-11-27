@@ -1,8 +1,8 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-27 18:10 CET):** `dense_h12` is done, `final_ce` 3.0664. Two runs are
-running on LEM and passed their start checks (Log): `ame_h12`, since 14:06, and the 4-GPU
-AME h16 twin, since 17:11. The other seven are queued, PENDING.
+**Status (2026-11-27 18:45 CET):** both h12 runs are done; AME trails dense by 0.070
+([below](#ame-against-dense)). The 4-GPU AME h16 twin is running, since 17:11, and passed
+its start check (Log). The other seven are queued, PENDING.
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -20,7 +20,7 @@ sooner, and comparing each pair shows what the GPU count changes
 
 | Config | Recipe | LR | Tokens (steps) | Micro-batch × steps | Limit | Expected | Job | W&B | State | `final_ce` |
 |---|---|---|---|---|---|---|---|---|---|---:|
-| `ame_h12` | v4 | 2⁻⁸, banks 4× | 4B (3815) | 32 × 16 | 7 h | ~4.5 h, 3.9 s/step | 6449445 | `b4jgmwco` | RUNNING since 11-27 14:06 | |
+| `ame_h12` | v4 | 2⁻⁸, banks 4× | 4B (3815) | 32 × 16 | 7 h | ~4.5 h, 3.9 s/step | 6449445 | `b4jgmwco` | COMPLETED 11-27 18:26, 4.34 h | 3.1445 |
 | `dense_h12` | v3 | 2⁻⁸ | 4B (3815) | 32 × 16 | 7 h | ~4 h, 3.45 s/step | 6449446 | `m8iemgcw` | COMPLETED 11-27 17:55, 3.77 h | 3.0664 |
 | `ame_h16` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 16 × 32 | 24 h | ~15.5 h, 7.1 s/step | 6449447 | | PENDING | |
 | `dense_h16` | v3 | 2⁻⁹ | 8B (7630) | 16 × 32 | 24 h | ~14 h, 6.27 s/step | 6449448 | | PENDING | |
@@ -69,6 +69,30 @@ Cemetery clones, under `/lustre/pd03/plgrid/plgllmefficont3/nano/plgmstefaniak/l
 | `dense_h16_4gpu` | `std_dense_h16_lr9_v3_4gpu_2026-11-27_01-58-00` |
 | `ame_h20_4gpu` | `std_ame_h20_lr8_v4_4gpu_2026-11-27_01-58-20` |
 | `dense_h20_4gpu` | `std_dense_h20_lr9_v3_4gpu_2026-11-27_01-58-37` |
+
+## AME against dense
+
+At each H the two runs share data order, steps and schedule, so the gap is paired: the mean
+of (AME − dense) `steps/train/loss` over the last 500 steps (`scripts/paired_gap.py`, on
+branch `bank_sigma_grid`).
+
+| H | AME `final_ce` | dense `final_ce` | Δ `final_ce` | Paired gap, last 500 | v2's paired gap |
+|---|---:|---:|---:|---:|---:|
+| h12 | 3.1445 | 3.0664 | +0.078 | +0.070 | +0.047 |
+| h16 | | | | | |
+| h20 | | | | | |
+
+- **h12:** AME trails dense, as it did in v2 (`4fknyjba` against `p15ixjnf`), and the gap is
+  0.023 wider. That is about one AME noise band (0.022), so one run per model cannot tell
+  whether v4 widened it.
+  - The gap reaches its level by about step 1000 and stays there: +0.068 to +0.070 in each of
+    the last three quarters. In v2 it was still growing at the end: +0.031 at steps
+    1500–2000, +0.048 at 3500–3815.
+  - AME's loss spiked by about 0.1 at steps 484–486. The gap was back on its trend within
+    100 steps, so the spike does not explain it.
+  - Across versions the data order differs (the v3 holdout), so these levels are unpaired.
+    Over the last 500 steps AME moved from 3.1152 (v2) to 3.1086 (v4), and dense from
+    3.0681 to 3.0388.
 
 ## 1 GPU against 4 GPUs
 
@@ -187,3 +211,9 @@ numerics:
   - peak memory 51.6 GiB;
   - the final checkpoint is saved (`checkpoint/6449446/0/step_3814/`), and the log shows no
     error.
+- **2026-11-27, 18:26.** `ame_h12` completed in 4.34 h and passed the end check:
+  - `final_ce` 3.1445 over 8,192 samples;
+  - all 3815 steps logged, with no non-finite loss; two loss spikes of about 0.1, at steps
+    484–486 ([AME against dense](#ame-against-dense));
+  - peak memory 70.5 GiB;
+  - the final checkpoint and the bank state (11.1 GB) are saved, and the log shows no error.
