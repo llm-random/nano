@@ -93,6 +93,15 @@ branch `bank_sigma_grid`).
   - Across versions the data order differs (the v3 holdout), so these levels are unpaired.
     Over the last 500 steps AME moved from 3.1152 (v2) to 3.1086 (v4), and dense from
     3.0681 to 3.0388.
+- **`final_ce` compares within a version only** (Maciej, 2026-11-27). The logged config keys
+  are the same in v2 and v3 (`holdout: eval`, 262,144 rows, 8,192 samples), but PR #200
+  (`c8338622`) changed what they select: v2 held out the corpus tail, one crawl and an easy
+  one; v3 holds out the end of each of 64 equal segments.
+  - That is why both models' `final_ce` is about 0.1 higher than in v2, and why the v2
+    column above is the train-loss gap only.
+  - On the new holdout the `final_ce` gap (+0.078) agrees with the train-loss gap (+0.070)
+    within `final_ce`'s precision (±0.008 per run). On v2's tail they disagreed: +0.071
+    against +0.047.
 
 ## 1 GPU against 4 GPUs
 
