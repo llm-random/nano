@@ -1,8 +1,8 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-27 18:45 CET):** both h12 runs are done; AME trails dense by 0.070
-([below](#ame-against-dense)). The 4-GPU AME h16 twin is running, since 17:11, and passed
-its start check (Log). The other seven are queued, PENDING.
+**Status (2026-11-27 21:35 CET):** three runs are done: both h12 runs, where AME trails
+dense by 0.070 ([below](#ame-against-dense)), and the 4-GPU AME h16 twin, `final_ce` 2.8848,
+whose 1-GPU pair is still queued. Nothing is running; the other seven are queued, PENDING.
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -26,7 +26,7 @@ sooner, and comparing each pair shows what the GPU count changes
 | `dense_h16` | v3 | 2⁻⁹ | 8B (7630) | 16 × 32 | 24 h | ~14 h, 6.27 s/step | 6449448 | | PENDING | |
 | `ame_h20` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 × 128 | 72 h | ~50 h, ~12 s/step | 6449449 | | PENDING | |
 | `dense_h20` | v3 | 2⁻⁹ | 16B (15259) | 4 × 128 | 72 h | ~47 h, ~11 s/step | 6449450 | | PENDING | |
-| `ame_h16_4gpu` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~4 h, ~1.85 s/step | 6449479 | `8etlkkts` | RUNNING since 11-27 17:11 | |
+| `ame_h16_4gpu` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~4 h, ~1.85 s/step | 6449479 | `8etlkkts` | COMPLETED 11-27 21:23, 4.20 h | 2.8848 |
 | `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | | PENDING | |
 | `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | | PENDING | |
 | `dense_h20_4gpu` | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11 h, 2.52 s/step | 6449482 | | PENDING | |
@@ -226,3 +226,12 @@ numerics:
     484–486 ([AME against dense](#ame-against-dense));
   - peak memory 70.5 GiB;
   - the final checkpoint and the bank state (11.1 GB) are saved, and the log shows no error.
+- **2026-11-27, 21:23.** `ame_h16_4gpu` completed in 4.20 h and passed the end check:
+  - `final_ce` 2.8848 over 8,192 samples;
+  - the mean train loss over the last 500 steps is 2.8356;
+  - all 7630 steps logged, with no non-finite loss and no spike after step 100;
+  - 1.872 s/step, the median;
+  - peak memory 45.9 GiB per GPU;
+  - the sharded checkpoint and the four bank shards (23 GB in all) are saved, and the log
+    shows no error.
+  - Its 1-GPU pair, `ame_h16`, is still queued; the comparison waits for it.
