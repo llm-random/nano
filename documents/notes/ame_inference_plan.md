@@ -1,8 +1,7 @@
 # AME inference analysis: plan
 
-**Status: decisions settled 2026-11-27 (Maciej), including the second format (resume checkpoints).
-P0 is being built on branch `ame_export` (worktree `~/code/nano-ame-export`). Steps 1-10 are done (step 5 waits for a LEM GPU); see
-[Records](#records). W&B rewind turned out to be unavailable, so R3 waits for Maciej's decision.** P0 covers the two checkpoint formats,
+**Status (2026-11-28): decisions settled 2026-11-27 (Maciej), including the second format (resume checkpoints), W&B `keep` and the fast exact skip.
+P0 is being built on branch `ame_export` (worktree `~/code/nano-ame-export`, at `7e2b08fe`). Steps 1–16 are done; see [Records](#records). Step 5 waits for one more GPU replay (the 4-GPU baseline). Step 17's GPU runs are queued on entropy and LEM.** P0 covers the two checkpoint formats,
 the converter, continuation after a failure, and the training-side changes, and has a step-by-step
 [implementation plan](#implementation-plan-p0). The evaluation phases P1–P3 are
 [scoped](#later-the-evaluation-phases); each gets its own detailed plan once P0 is done.
@@ -27,13 +26,14 @@ the converter, continuation after a failure, and the training-side changes, and 
 | The 10 v3/v4 baseline jobs | Untouched. Another session owns them. They run frozen code, so nothing built here reaches them; their checkpoints are converted after they finish |
 | What eval code reads | One format only, the [export](#format-1-the-export). Eval code never reads a training checkpoint |
 | Existing checkpoints | Converted to exports by a separate script, the [converter](#the-converter). It is the only code that knows the old layouts, and it is also how the 10 baselines get exported |
-| Second format | [Resume checkpoints](#format-2-the-resume-checkpoint). They are distributed (every GPU writes its own files) and tied to the GPU layout that wrote them. Training writes them as it goes. If something goes wrong, another job reads the newest one and continues; W&B continues from the checkpoint's step and overwrites what was logged after it |
+| Second format | [Resume checkpoints](#format-2-the-resume-checkpoint). They are distributed (every GPU writes its own files) and tied to the GPU layout that wrote them. Training writes them as it goes. If something goes wrong, another job reads the newest one and continues; W&B continues the same run. Overwriting the rows after the checkpoint waits for W&B rewind: until then the redone steps keep the failed job's rows ([W&B](#wb-continuing-the-run)) |
 | Intermediate exports (analysis snapshots) | None, as now. The export is written once, at the end |
 | Export precision | fp32 |
 | Checkpoint storage | DCP on 1 GPU too, replacing `torch.save`. The final checkpoint and the resume checkpoints use one save path |
 | Where exports live | In the run's experiment dir (its cemetery clone): `<exp dir>/export/<job id>/<task id>/step_<s>/` |
 | Other training-side changes | Config and meta beside every checkpoint; named bank sidecars; `count_token_updates` on in `configs/standard` |
 | Where it is built | Branch `ame_export`, in the worktree `~/code/nano-ame-export`, cut from `ame_main`. Merged into `ame_main` on Maciej's OK |
+| Data position on a continuation (after step 15's measurement) | The exact skip, made fast: the skipped samples are found from token lengths alone, not packed. No seekable stream position ([data position](#data-position)) |
 
 ## What exists (2026-11-27)
 
@@ -220,42 +220,43 @@ This is the inventory that "everything else works" is checked against. Each row 
 | Token counts | restart at zero, with a warning | restored from `token_counts.pt` |
 | 100-step averages (`100/train/loss`, `100/time`) | restart empty | the windows restored (`100/time` restarts its clock) |
 | MFU window | restarts | restarts; wall-clock, so the first window after a continuation is skipped |
-| W&B | same id, rows appended after the failed job's | rewound to the checkpoint's row; same id; later rows replaced ([W&B](#wb-continuing-and-overwriting)) |
+| W&B | same id, rows appended after the failed job's | same id, one row per step; the redone steps keep the failed job's rows (`keep`), or are replaced (`rewind`, when W&B enables it) ([W&B](#wb-continuing-the-run)) |
 | W&B `run_env` | overwritten by the new job | `run_env` is the current job; each job is appended to `run_env_history` (job id, task, working dir, slurm log, start step) |
 | `torch.compile` caches | rebuilt | rebuilt |
 | A run that had already finished | n/a | `start_step == n_steps`: no training. Only what is missing is produced (`final_eval`, the final checkpoint, the export); existing complete ones are left alone |
 
-### W&B: continuing and overwriting
+### W&B: continuing the run
 
-- **One row per training step.** `WandbLogger.flush` calls `self.run.log(self._pending)` with no step today, so W&B's own `_step` counts flushes. It becomes `run.log(..., step=self.step)`, so W&B's `_step` is the training step. The custom axes `step` and `token_count` stay as they are. Several flushes within one step merge into its row. Only rank 0 talks to W&B, as today.
-- **Continuing:** rank 0 opens the run with `wandb.init(id=run_id, resume_from=f"{run_id}?_step={k}")`, where `k = min(manifest wandb.step, the run's last committed _step)`. W&B calls this rewinding a run:
-  - the run id stays;
-  - the history after step `k` is cut off, archived and replaced by what the continuation logs;
-  - the summary is recomputed;
-  - the config is kept, and `run_env_history` is merged in.
+**Decision (Maciej, 2026-11-27, after step 1's probe):** W&B rewind and fork are both in private preview for `ideas_cv`. A continuation therefore **keeps** the rows W&B holds, and rewind waits behind a switch.
 
-  `resume_from` cannot be combined with `resume=`, and `id`, if given, must equal the rewound run's id. It needs SDK ≥ 0.17.1; the env has 0.23.1. Taking the `min` covers a row that the failed job never committed, since a rewind to a step that does not exist is undocumented.
-- **Limits** (from W&B's docs, read 2026-11-27):
-  - steps must increase monotonically, which they do;
-  - after the rewind point W&B logs only new system metrics;
-  - console logs restart with the new segment; each job's slurm log is listed in `run_env_history`;
-  - artifacts stay with the segment that made them;
-  - W&B notes known performance limits of rewind.
-- **Availability is the risk.** W&B lists rewind as a preview on its multi-tenant cloud, and its `init` reference calls it beta. Step 1 probes it on a scratch run in a test project:
-  - the id stays;
-  - the rows after the rewind point are replaced;
-  - the custom axes still work;
-  - the summary is recomputed;
-  - whether `run.log(step=…)` commits its row at once.
-
-  **If rewind is not available to the team: stop and ask Maciej.** The options are W&B enabling it, or `fork_from` (generally available for paid plans; it creates a new run linked to the old one, so a continued run would have two ids).
-- **Never on a real run:** a rewind cuts history off. The probes and tests use only scratch runs.
+- **One row per training step.** `WandbLogger.flush` logs with `step=self.step`, so W&B's own step is the training step. The custom axes `step` and `token_count` stay as they are.
+  - Several flushes within one step merge into its row, which W&B writes once a later step arrives.
+  - `save_checkpoint` first calls `commit()`, so the checkpoint's row is on W&B before the checkpoint exists. The manifest records that step as `wandb.step`.
+  - Only rank 0 talks to W&B, as before.
+- **A continuation always continues its run.** `new_wandb_job`, which the global default sets, applies to starts from loaded weights and never splits a continued run.
+- **`trainer.checkpoint.wandb_continuation: keep`** (the default).
+  - The continued job reopens the run with `resume="allow"` and does not send the steps W&B already holds (those below `run.step`).
+  - The steps it redoes after the checkpoint keep the failed job's values: the same data, weights and random state, so equal up to GPU nondeterminism (bitwise on the CPU).
+  - New rows start once the job passes the last logged step.
+- **`trainer.checkpoint.wandb_continuation: rewind`**, for when W&B enables rewind for the entity.
+  - The run is reopened with `resume_from=f"{run_id}?_step={k}"`, where `k = min(manifest wandb.step, the run's last written row)`, and the rows after `k` are replaced.
+  - Limits, from W&B's docs: steps must increase monotonically; after the rewind point only new system metrics are logged; console logs restart; artifacts stay with the segment that made them; W&B notes performance limits.
+- **`run_env_history`** lists every job that worked on the run, with the step it continued from, so each segment's slurm log stays findable.
+- **Never on a real run:** the probes and tests use scratch runs in `llm-random-test` or a file-backed fake (`tests/fake_wandb`).
 
 ### Data position
 
-The skip is exact today: an uninterrupted run and a continued one see the same batches, since the order is the same at any GPU count since 2026-11-26. But it costs one re-read and re-tokenize of every skipped batch. At the midpoint of a 50-hour h20 run that could take tens of minutes.
+**Decision (Maciej, 2026-11-27, after step 15's measurement): the exact skip, made fast.** A continuation passes over the batches the run already trained on, exactly: the same documents, tokens and packer draws, at any GPU count. Step 15 measured the old skip at 71 minutes at an h20 run's midpoint, far over the 10-minute bar. A seekable stream position was not chosen: HF datasets 3.1 refills the shuffle buffer on resume, so an exact seek would mean rewriting the loader's state handling.
 
-Step 15 measures it. If it is under about 10 minutes at the longest run's midpoint, keep the skip. If it is over, make the position resumable instead: save each dataloader worker's stream position (shard, row, shuffle-buffer contents, packer carry-over, `rng` state) and seek to it. The test is the same either way: the batches after a continuation equal the uninterrupted run's batches. Record which way was taken, with the numbers.
+- **How:**
+  - Tokenization moved from an HF `map` into the dataset, so one iterator of raw documents serves both the packer and the skip.
+  - The skip finds the documents the skipped samples use from token lengths alone. The lengths come from `encode_batch_fast` in calls of 8,000 documents, with the packer's random draws made exactly as packing makes them; no lists of ids are built.
+  - Each DataLoader worker skips its own share of the batches and yields placeholders, which the trainer drops.
+  - Only the text column is read, which also makes the ordinary data path faster.
+- **Cost:** 0.27 s per skipped step, against 0.60 s for the old skip. At the midpoint of a resumed run that is about 9 / 17 / 35 minutes for h12 / h16 / h20, against 19 / 38 / 76 before. [Step 15](#records) has the measurements.
+- **Below that:** tokenizing on the node's 16 cores bounds the skip at about 0.16 s per step. A skip near zero needs another mechanism, which is left open:
+  - each worker's count of consumed documents saved in the checkpoint, so the stream is replayed without tokenizing (about 3 minutes at the h20 midpoint);
+  - or a token-length column computed once for the dataset.
 
 ### Stopping cleanly and continuing
 
@@ -283,8 +284,8 @@ Step 15 measures it. If it is under about 10 minutes at the longest run's midpoi
 | T4 | **The final export from the trainer**, when `trainer.checkpoint.save.export_path` is set. It is written after the final checkpoint, never at periodic saves. Under FSDP2 the backbone comes from `get_model_state_dict(full_state_dict=True, cpu_offload=True)`, and the banks are gathered to rank 0 one at a time inside rank 0's memory-parallel group. Rank 0 checks the keys against the plain model (meta device), writes the export and copies the token counts in; then all ranks hit a barrier | `trainer.py`, `memory_parallel.py`, `export.py` |
 | R1 | **Format 2 written:** the per-rank resume state, `trainer_state.pt`, the `.tmp` → rename protocol, the flush-then-save order, `keep_last` rotation and the end-of-run cleanup | `trainer.py`, `checkpointing.py` |
 | R2 | **Format 2 found and checked:** `trainer.checkpoint.resume` (`auto` / path / null), the completeness check, the layout, code, config and run checks, `resume_allow`, and restoring every row of [the inventory](#what-a-continuation-restores) | `main.py`, `checkpointing.py`, `trainer.py` |
-| R3 | **W&B continuation:** `_step` = the training step, the rewind on continuation, `run_env_history` | `metric_loggers.py`, `main.py` |
-| R4 | **Data position:** measured; a resumable stream position only if the skip is too slow | `trainer.py`, `datasets.py` |
+| R3 | **W&B continuation:** `_step` = the training step, `commit()` before each save, `trainer.checkpoint.wandb_continuation` = `keep` (default: reopen the run, skip the steps it holds) or `rewind` (for when W&B enables it), a continuation always continuing its run, `run_env_history` | `metric_loggers.py`, `main.py`, `trainer.py` |
+| R4 | **Data position:** measured, then the exact skip made fast (Maciej's decision): token lengths instead of packing, the text column only | `trainer.py`, `datasets.py` |
 | R5 | **Clean stop and continuation:** the time-limit stop, the SIGTERM/SIGUSR1 stop, `requeue` in `exp.job`, `scripts/resume_run.py`, `RUNNING.json` | `trainer.py`, `grid_generator/sbatch_builder.py`, `scripts/` |
 | T5 | **Standard configs** (`configs/standard/*.yaml`): `count_token_updates: true`; `save.export_path: export`; `resume: auto`; `save.interval` = about 1 h of training per size, from the measured s/step; `keep_last: 2`; `requeue` on if step 17 shows `scontrol requeue` works on LEM and entropy | configs |
 | T6 | **Schema** (`src/definitions.py`): `export_path: Optional[str]`, `keep_last: int`, `resume: Optional[str]`, `resume_allow: list[str]`, `stop_margin_min: int`, `requeue: bool`, with defaults in `_checkpoints/none.yaml` that keep today's behavior. `validate()` rejects an `export_path` or `resume` without `save.path`, `keep_last < 1`, and unknown `resume_allow` entries | `src/definitions.py`, configs |
@@ -319,7 +320,7 @@ The converter is built first, for two reasons: the baselines need it as soon as 
    - Symlink the gitignored `~/code/nano/data` and `~/code/nano/data_eval` into it.
    - On the untouched tree, run the CPU gate (`pytest -m "not gpu and not slow and not network"`) and the slow CPU tests (`-m "slow and not gpu and not network"`). Record passed, skipped and failed here.
    - Probe whether torch 2.7.1's `dcp.save` and `dcp.load` work without a process group for a plain model and its AdamW (`TrainingState`, `ModelState`).
-   - Probe W&B rewind on a scratch run, checking each point listed under [W&B](#wb-continuing-and-overwriting).
+   - Probe W&B rewind on a scratch run: the run id stays, the rows after the rewind point are replaced, the custom axes still work, the summary is recomputed, and whether `run.log(step=…)` commits its row at once.
    - Record both results. If rewind is unavailable, stop and ask Maciej before building R3.
 2. **`src/core/export.py`:** `plain_model(model_config, device)`, `bank_keys(model)`, `write_export(...)` (atomic, with the strict key and shape check), `read_meta`, and `load_export(...)`. Tests:
    - a tiny AME model and a tiny dense one round-trip: same keys, bitwise tensors, bitwise fp32 logits;
@@ -360,14 +361,15 @@ The converter is built first, for two reasons: the baselines need it as soon as 
 10. **R2:** format 2 found and checked. Tests:
     - `auto` picks the newest complete checkpoint across two job ids, ignores incomplete ones, and starts fresh when there are none;
     - a layout, code, config or run mismatch is refused with the differences listed, and `resume_allow` admits exactly what it names.
-11. **R3:** W&B continuation, with a fake `wandb` module in the CPU tests:
-    - `init` is called with `id` + `resume_from` and without `resume`;
-    - the rewind step is the `min` described above;
-    - every flush passes `step=`;
+11. **R3:** W&B continuation (Maciej's decision: `keep`, `rewind` behind a switch), with a file-backed fake `wandb` (`tests/fake_wandb`) in the CPU tests:
+    - every flush passes `step=`, flushes within a step merge, and `commit()` writes the row;
+    - `keep`: `init` is called with `id` + `resume="allow"`, and the steps W&B holds are not sent again;
+    - `rewind`: `init` is called with `id` + `resume_from` and without `resume`, and the rewind step is the `min` described above;
+    - `new_wandb_job` does not split a continuation;
     - `run_env_history` grows by one entry per job;
-    - a test logger that applies rewind semantics (truncate after `k`, then append) ends with the same history as an uninterrupted run.
+    - `main.py` runs killed after a checkpoint and continued end with the uninterrupted run's history, in both modes.
 
-    One network test on a scratch W&B run (marked `network`) repeats this end to end.
+    One network test on scratch W&B runs (marked `network`) repeats the `keep` case end to end.
 12. **R5:** clean stop and continuation. Tests:
     - SIGUSR1 to a CPU run leads to a checkpoint at the next step boundary, an exit with the marker, and a continuation that finishes;
     - the time-limit stop with a faked end time;
@@ -385,7 +387,7 @@ The converter is built first, for two reasons: the baselines need it as soon as 
     - Under about 10 minutes: keep the skip.
     - Over: implement the resumable position, with the test that the batches after a continuation equal the uninterrupted run's.
 
-    Record the numbers and the choice here.
+    Record the numbers and the choice here. (It was over. Maciej chose a third way: the exact skip, made fast. See [data position](#data-position).)
 16. **T4, T5, T6:** the final export from the trainer, the standard configs and the schema. Tests:
     - a CPU run with `export_path` writes the final export only, with `final: true`, `final_ce` and token counts; it loads strict and gives the final model's fp32 logits bitwise;
     - a gloo 4-rank `mp=4` run: the trainer's final export equals the converter's output on the same checkpoint, bitwise;
@@ -466,19 +468,110 @@ The converter is built first, for two reasons: the baselines need it as soon as 
 **Step 10 (`fb9ca493`).** R2: `trainer.checkpoint.resume` and `resume_allow` (typed); the checks; restoring the 100-step windows, the token counts and the random state.
 - **Tests:** the checks are unit-tested. A `main.py` run killed after step 8 is picked up by `resume: auto` and finishes. A changed learning rate is refused, with the key named.
 
-**Step 11, R3: stopped, waiting for Maciej's decision on W&B** (rewind and fork unavailable; see step 1).
+**Step 11 (`614010ff`).** R3, after Maciej's decision (2026-11-27): `keep` by default, `rewind` behind `trainer.checkpoint.wandb_continuation`.
+- **Logging:** one W&B row per training step, committed before each checkpoint, with the step recorded in the manifest.
+- **A continuation always continues its run.** The global default sets `new_wandb_job: true`, so R2's refusal of it would have blocked every continuation. It was dropped, and `new_wandb_job` now applies only to starts from loaded weights.
+- **Tests:**
+  - a file-backed fake `wandb` follows W&B's history rules;
+  - `main.py` runs killed after step 8 and continued end with the uninterrupted run's history, in `keep` and in `rewind` mode;
+  - the network test (scratch runs `ame_export_r3_*` in `llm-random-test`) shows one run, one row per step, and the uninterrupted run's losses.
+- **Existing test updated:** the fake W&B config in `test_core_framework.py` gained `get`, which the real one has.
+
+**Step 12 (`f33cf3d2`).** R5: a stop before the time limit (`SLURM_JOB_END_TIME`, or `squeue %e`) or on SIGTERM/SIGUSR1 (on any rank); `STOP` / `STOP_<job id>` files; `trainer.checkpoint.requeue` (needs `resume`) with the `exp.job` wrapper; `scripts/resume_run.py`; `RUNNING*.json`.
+- **Design:** torchrun 2.7.1 forwards SIGTERM to its workers but dies of a SIGUSR1. So with requeue on, `exp.job` runs srun in the background and traps USR1 into `STOP_<job id>`, a file the trainer checks every step.
+- **Tests:** SIGUSR1 stops a CPU run one step later with a checkpoint and exit 0, and the run continues. A faked end time stops a run and leaves `REQUEUE_<job>`. `resume_run.py` is tested against stand-in `squeue`/`sbatch`. Plus the running marker, and validation.
+
+**Step 13 (`6c3d7850`).** The main end-to-end test of format 2 (`tests/test_continuation_e2e.py`). Run B is SIGKILLed once a mid-run checkpoint is complete, an interrupted later save (`.tmp`) is planted beside it, and B is continued with `resume: auto`. It must end where the uninterrupted run A does.
+- **What is compared:** every step's loss, the final backbone, the banks and the token counts. In the long single-process case (130 steps, killed after step 60) also the 100-step average, whose window spans the kill.
+- **Also checked:** the `.tmp` is never continued from and is cleared, and continuing the finished run trains and writes nothing.
+
+| Case | Result |
+|---|---|
+| 1 process, 130 steps | bitwise: losses, `100/train/loss`, weights, banks, token counts |
+| 4 gloo ranks, FSDP2 + banks at mp=4 (the standard 4-GPU layout), 60 steps | bitwise, the same five |
+| 4 gloo ranks, DDP + banks at mp=4, 60 steps | losses within 1e-4; token counts bitwise; weights not bitwise |
+
+- **How 4 ranks run on the CPU:** through the real `main.py`, with an opt-in `NANO_CPU_GLOO=1` that initialises gloo and wraps DDP or FSDP2 on the CPU. Default CPU runs stay single-process. `current_layout` uses the same condition, so the layout checked is the one in effect.
+- **Departure: DDP is not bitwise.** DDP buckets gradients by parameter order in its first iteration and rebuilds the buckets by gradient-ready order after it. A restarted job's first step therefore reduces in a different order from the same step of the uninterrupted run: one ulp, which then grows. Two uninterrupted DDP runs are bitwise identical, and FSDP2 has no such rebuild. The plan asked for DDP; the test covers FSDP2 bitwise, since the standard 4-GPU configs use it, and DDP within 1e-4.
+- **Moved to step 16:** "killed after the final checkpoint but before the export" needs the trainer's export, which step 16 builds.
+- **Found on the way:** torch elastic starts every worker in its own session, so killing torchrun's process group left the workers training. The one-job-per-run guard (`RUNNING.json`) caught it, and the tests now kill the whole process tree. Real jobs were never affected, since Slurm kills a job's whole cgroup.
+
+**Step 14 (`6c3d7850`).** `resume_allow: [layout]` (`tests/test_cross_layout.py`). A 1-process checkpoint continues on 4 gloo ranks (DDP, banks at mp=4), and the reverse. The losses match the uninterrupted 1-process run within 1e-3, and without the opt-in the layout check refuses.
+- **`layout` admits the keys that describe a layout:** `trainer.distributed`, `mem_parallel_size` and `gradient_accumulation_steps`. It never admits the global batch.
+- **Departure:** the plan said float64. `main.py` trains in fp32, so the test holds the losses to 1e-3 in fp32. The bank optimizer state across layouts is checked in float64 by step 7's test, to 1e-12.
+
+**Step 15 (`87835dfe`, fixed in `43f97a02`).** R4, on LEM CPU nodes (16 cores) with the real FineWeb train loader of `configs/standard/ame_h12` (2 workers).
+- **The old skip:** it packs every skipped batch. 0.556 s per step plus 3.5 minutes of loader startup gives 18 / 35 / 71 minutes at the midpoint of an h12 / h16 / h20 run (job 6454856), far over the 10-minute bar.
+  - Profile (job 6456065): the Rust tokenizer counts 5.6M tok/s on 16 cores in one 20,000-document call and 0.3M serially. The whole stream runs at 0.9M in one process.
+- **Decision (Maciej, 2026-11-27):** a faster exact skip, not a seekable position ([data position](#data-position)).
+- **First version (`87835dfe`):** tokenizing moved into the dataset, and the skip worked from lengths alone. It was exact (job 6456166: the batch after a 201-batch skip equalled the unskipped one), but it gained nothing, and it slowed the ordinary path.
+  - **Rows (job 6456252):** the raw stream converts FineWeb's ten columns per row and runs datasets' feature encode/decode on each, where the old HF map's output carried no features. That costs 0.15 ms a document, against 0.04 with the text alone.
+  - **Tokenizer calls:** `encode_batch` in calls of 1,000 documents counts only 3.3M tok/s on 16 cores, because a long document takes one thread.
+- **The fix (`43f97a02`):** only the text column is read, and the skip's lengths come from `encode_batch_fast` (no character offsets) in calls of 8,000 documents, which counts 6.6M tok/s in one process.
+- **Same node, same day (job 6456348, r11ch03b01), seconds per step:**
+
+| Data path | s/step | Exactness |
+|---|---|---|
+| old code, packing | 0.596 | reference |
+| `87835dfe`, packing | 0.665 | |
+| `43f97a02`, packing | **0.536** | batch 600 = the old code's batch 600 |
+| `43f97a02`, skip | **0.271** | the batch after a 600-batch skip = the unskipped batch 600 |
+| `43f97a02`, skip, `RAYON_NUM_THREADS=8` per worker | 0.303 | equal too; fewer threads are slower |
+
+- **At the midpoint of a resumed run:** about 9 / 17 / 35 minutes for h12 / h16 / h20 (19 / 38 / 76 with the old skip). The loader's cold startup, about 3.5 minutes, comes on top; every job pays it.
+- **Short of the target:** that misses the "well under 15 minutes" I gave for h20, and h16 is at it. [Data position](#data-position) lists what would go further.
+- **Tests:**
+  - lengths equal full tokenization;
+  - the stream equals the old pipeline, all columns and an HF map, rebuilt from the files through the C4 and the FineWeb loader;
+  - only the text column is read;
+  - through a real DataLoader with 0 or 2 workers, at 1 or 4 ranks, the batches after a skip are the uninterrupted run's.
+
+**Step 16 (`06f54991`).** T4, T5 and T6.
+- **T4, the trainer's export:** written after the final checkpoint, from the same state, gathered in memory as planned. The backbone comes through `get_model_state_dict(full_state_dict, cpu_offload)`. Each bank's fp32 master is gathered to rank 0 within rank 0's memory-parallel group, one bank at a time. The meta comes from the final checkpoint's manifest, and the token counts are copied from it. Rank 0 reads the written file back and compares it bitwise.
+- **Cleanup order:** the periodic checkpoints are removed only once the export exists.
+- **A run whose job died after the final checkpoint:** its continuation trains nothing and rewrites nothing. It writes the missing export and does the cleanup, and it leaves an export of that checkpoint alone if one exists (found by the `source` in its meta).
+- **T5:** `configs/standard/*` set `count_token_updates: true`, `resume: auto`, `keep_last: 2`, `export_path: export`, and a checkpoint about every hour of training, from the baselines' s/step:
+
+| Config | `save.interval` (steps) | at s/step |
+|---|---|---|
+| `ame_h12` / `dense_h12` | 900 / 1000 | 4.1 / 3.6 (the v4/v3 baselines' totals) |
+| `ame_h16` / `dense_h16` | 500 / 550 | ~7.1 / ~6.3 |
+| `ame_h20` / `dense_h20` | 300 / 330 | ~12 / ~11 |
+| `ame_h16_4gpu` / `dense_h16_4gpu` | 1800 / 2300 | 2.0 (baseline total) / ~1.5 |
+| `ame_h20_4gpu` / `dense_h20_4gpu` | 1150 / 1400 | ~3.1 / ~2.5 |
+
+  `requeue` stays off until step 17 shows it works.
+- **T6:** `export_path` is in the schema (default null: no export), and `validate()` refuses it without a nano checkpoint.
+- **Tests:**
+  - a 1-process AME run writes one export, at the end. It equals the converter's output for the final checkpoint bitwise, computes the same logits, and carries the logged `final_ce` and the checkpoint's token counts;
+  - 4 gloo ranks with FSDP2 and banks at mp=4 export what the converter reads from the DCP shards and the four v2 sidecars, bitwise;
+  - the step-13 case "killed after the final checkpoint but before the export" is tested here. The export is made to fail (its parent is a file), which leaves the same state as a kill at that moment, and the continuation writes only the export;
+  - the ten standard configs compose and validate with the new keys.
+- **Found by the first full CPU gate since step 1 (`05aa47c7`):** steps 2–15 had run only their own and the neighbouring test files.
+  - R1's `validate()` read the new keys with `.get`, which the schema tests' namespaces lack.
+  - R2 added fields that `test_ame`'s token-count stub lacked.
+  - Lesson: the full gate runs after every step.
+- **For step 17 (`ea0fb025`):** "Checkpoint complete" and "Export complete" log their wall time. In `keep` mode, each redone step's loss is logged (`Redone step <s>: train/loss <v>`), since its W&B row stays the failed job's.
 
 ### Validation
 
 #### A. The converter on real checkpoints (step 5)
 
-| Checkpoint | Layout | Logged `final_ce` | Export holdout CE | Gap |
+LEM job 6454529 (1 H100, 2026-11-27 22:00–22:14). The export's holdout CE is computed twice: with the trainer's own arithmetic (per-chunk means in bf16, as `final_ce` is logged), and as the fp64 token mean.
+
+| Checkpoint | Layout | Logged `final_ce` | Export holdout CE: as logged (fp64 mean) | Gap |
 |---|---|---|---|---|
-| std_ame_h12 (11-21) | 1 GPU, `torch.save` + v1 sidecar | | | |
-| std_dense_h12 (11-21) | 1 GPU, `torch.save` | | | |
-| s2c_ps_h20 (11-09) | 4 GPUs, DCP + 4 v1 sidecars | | | |
-| AME h12 v4 baseline | 1 GPU | | | |
-| dense h12 v3 baseline | 1 GPU | | | |
+| std_ame_h12 (11-21) | 1 GPU, `torch.save` + v1 sidecar | 3.1035 | 3.2227 (3.2228) | +0.119, another eval set* |
+| std_dense_h12 (11-21) | 1 GPU, `torch.save` | 2.9629 | 3.0957 (3.0955) | +0.133, another eval set* |
+| s2c_ps_h20 (11-09) | 4 GPUs, DCP + 4 v1 sidecars | 2.5928 | 2.7656 (2.7671) | +0.173, another eval set* |
+| AME h12 v4 baseline (`b4jgmwco`) | 1 GPU, `torch.save` + v1 sidecar | 3.14453125 | 3.14453125 (3.1459) | **0, bitwise** |
+| dense h12 v3 baseline (`m8iemgcw`) | 1 GPU, `torch.save` | 3.06640625 | 3.06640625 (3.0668) | **0, bitwise** |
+| AME h16 v4 4-GPU baseline (`8etlkkts`) | 4 GPUs, FSDP2, DCP + 4 v1 sidecars | 2.884765625 | pending: LEM jobs 6456404 (convert) → 6456405 (replay) | |
+
+\* **Another eval set:** the three older runs logged `final_ce` on the holdout before PR #200, the last 262,144 rows of the dataset (one tail). PR #200 (`c8338622`, 2026-11-27) spread the holdout over the ends of 64 segments, and today's code reads only that one. So their gaps measure the holdout shift, not the conversion. The shift is positive and of one size for AME and dense h12 (+0.119 / +0.133), so the AME banks are mapped right: a wrong mapping would land far above dense.
+
+- **What the rows prove:** the two baselines trained on today's holdout reproduce their logged numbers bitwise. That covers the 1-GPU `torch.save` + v1-sidecar layout, bank naming included.
+- **The 4-GPU layout:** `s2c_ps_h20` cannot be checked against its log, so the finished 4-GPU h16 baseline (the same layout, on today's holdout) was added to the table. It is the FSDP2 check the plan asked for (within 0.01).
 
 #### B. The new save path on GPUs (step 17)
 
