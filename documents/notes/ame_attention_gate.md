@@ -868,11 +868,8 @@ h16's own LR and token budget, on 4 GPUs per run, on entropy.
   - The final checkpoints, about 23 GB each, go to `/storage_nvme_3/mstefaniak/ame_gate_h16/<arm>`.
 - **Submitted** on 2026-11-28 at 01:52: jobs 47392 (`control`) to 47400 (`AelemB_silu`), in
   Stage 1's order, from the cemetery branches `gate_h16_<arm>_lr8_2026-11-28_01-*`.
-- **Progress:**
-  - `control` (`yp9nytah`): done at 09:44 on 11-28, in 3.95 h. `final_ce` 2.8857, 1.761
-    s/step, peak 45.8 GiB, no spikes. Its LEM twin `8etlkkts` ended at 2.8848.
-  - `Ahead_sig` (`hrbsn8bo`): started at 09:44; 1.790 s/step (+1.6%).
-  - The other seven wait for free GPUs on h100a.
+- **Progress:** one run at a time so far, because other users' jobs hold h100a's other 4 GPUs.
+  The results are at the end of this section.
 - **Cost:** about 4 h per run, so about 150 GPU-h for the nine. That is from about 1,128
   GPU-h left under entropy's lifetime cap of 100,000 GPU-minutes.
   - The standard twin `8etlkkts` took 4.20 h on LEM, and LEM's H100s ran AME h12 about 10%
@@ -890,6 +887,25 @@ h16's own LR and token budget, on 4 GPUs per run, on entropy.
 - **Judging:** as in Stage 1, against this screen's own control. The ±0.022 band was measured
   at h12; none is measured at h16
   ([standard_baselines_report.md](standard_baselines_report.md)).
+
+**h16 results so far: 2 of 9 runs finished (2026-11-28, 13:44).** Computed as in Stage 1.
+
+| # | Arm | W&B | `final_ce` | Last-500 gap | s/step | Peak GiB | Verdict |
+|---|---|---|---:|---:|---:|---:|---|
+| 0 | `control` | `yp9nytah` | 2.8857 | | 1.761 | 45.8 | |
+| 1 | `Ahead_sig` | `hrbsn8bo` | 2.8662 | −0.0206 | 1.790 (+1.6%) | 46.9 (+2.4%) | tie |
+| 2 | `Ahead_silu` | `3t9s3g85`, running since 13:44 | | | | | |
+| 3 | `Aelem_sig` | queued, job 47395 | | | | | |
+| 4 | `Aelem_silu` | queued, job 47396 | | | | | |
+| 5 | `B_sig` | queued, job 47397 | | | | | |
+| 6 | `B_silu` | queued, job 47398 | | | | | |
+| 7 | `AelemB_sig` | queued, job 47399 | | | | | |
+| 8 | `AelemB_silu` | queued, job 47400 | | | | | |
+
+- The control took 3.95 h and matches its LEM twin `8etlkkts` (2.8848).
+- **`Ahead_sig` did not blow up at h16.** Its gap held at −0.021 to −0.026 from step 500 on,
+  with no spike; at h12 the same arm blew up at step 442. Its −0.0206 falls just inside the
+  band.
 
 ### Stage 2: follow-ups, chosen by Maciej after Stage 1
 
