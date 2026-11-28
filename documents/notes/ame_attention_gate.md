@@ -1,14 +1,15 @@
 # AME attention gates: a read gate and an output gate
 
 **Status: implemented on `ame_gate` at `7d9af3f3` (2026-11-27), CPU- and GPU-tested; the h12
-screen is running.** CPU gate: 672 passed, 0 skipped, 0 failed (baseline: 580 passed, 0
+screen is done.** CPU gate: 672 passed, 0 skipped, 0 failed (baseline: 580 passed, 0
 skipped, 0 failed). Slow CPU tests: 9 passed, 0 failed (baseline: 7 passed). `black --check`
 clean. GPU tests: 39 passed on h100a ([Stage 0](#stage-0-before-any-run)). What was built, and
 where it departs from the plan: [As built](#as-built-on-ame_gate). Branch `ame_gate` (worktree
 `~/code/nano-ame-gate`, cut from `ame_main`), not merged into `ame_main`. Designed 2026-11-27
-(Maciej). [Experiments at h12](#experiments-at-h12): Stage 0 passed; in Stage 1, 4 of 9 runs
-have finished, and `Aelem_sig` is the only win so far. The same nine arms at h16, on 4 GPUs
-each, are queued on entropy (jobs 47392–47400).
+(Maciej). [Experiments at h12](#experiments-at-h12): Stage 0 passed; Stage 1 finished on
+2026-11-28 with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a
+blow-up. Stage 2 waits for Maciej's choice. The same nine arms at h16, on 4 GPUs each, run on
+entropy (jobs 47392–47400; the control started at 05:46 on 11-28).
 
 Two gates in the style of the feed-forward's SwiGLU gate, `φ(W_g h) ⊙ (…)`, put on AME's
 attention. Each works alone, and both together are a valid config:
@@ -593,10 +594,10 @@ Scheduled as Stage 0 of [Experiments at h12](#experiments-at-h12).
 
 ## Experiments at h12
 
-**Status: Stage 0 passed. Stage 1 is running: 4 of 9 runs finished on 2026-11-27, and the
-other 5 have run since 01:45 on 11-28 ([results so far](#stage-1-the-screen-9-runs)). The
+**Status: Stage 0 passed. Stage 1 finished at 05:48 on 2026-11-28: one win (`Aelem_sig`),
+five ties and three losses ([results](#stage-1-the-screen-9-runs)). The
 [h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28), 9 runs on 4 GPUs each, is
-queued.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
+running.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
 Maciej's choice after Stage 1.
 
 **The question.** At matched active parameters, does a gate beat the ungated AME h12, which
@@ -731,11 +732,10 @@ the table's order. The cemetery branches are `gate_h12_<arm>_lr8_2026-11-27_19-0
 s/step, peak memory, verdict. Below it, the readouts and a recommendation from Stage 2's list.
 Stop there.
 
-**Stage 1 results so far: 4 of 9 runs finished (2026-11-27, 23:11).** The other five have been
-queued since 19:13 on h100a. Higher-priority jobs of other users fill the node, and only
-lukaskoz's may be preempted by ours. At 23:14 the scheduler expected the first of the five at
-04:10 on 11-28. The gaps and the health numbers come from `paired_gap.py` (`gaps`,
-`window_mean`, `health`). s/step is the median over the run; peak memory is the run's maximum.
+**Stage 1 results (2026-11-28): one win, five ties, three losses.** All nine runs finished,
+the last at 05:48 on 11-28, each with `final_ce` in W&B. The gaps and the health numbers come
+from `paired_gap.py` (`gaps`, `window_mean`, `health`). s/step is the median over the run; peak
+memory is the run's maximum.
 
 | # | Arm | W&B | `final_ce` | Last-500 gap | s/step | Peak GiB | Verdict |
 |---|---|---|---:|---:|---:|---:|---|
@@ -743,47 +743,110 @@ lukaskoz's may be preempted by ours. At 23:14 the scheduler expected the first o
 | 1 | `Ahead_sig` | `to1rtqyu` | 3.2197 | +0.0776 | 3.560 (+2.2%) | 73.0 (+3.5%) | loss |
 | 2 | `Ahead_silu` | `v1p7ci03` | 3.1924 | +0.0488 | 3.560 (+2.2%) | 73.0 (+3.5%) | loss |
 | 3 | `Aelem_sig` | `f61hxi18` | 3.1211 | −0.0287 | 3.540 (+1.7%) | 73.0 (+3.5%) | win |
-| 4 | `Aelem_silu` | queued, job 47298 | | | | | |
-| 5 | `B_sig` | queued, job 47299 | | | | | |
-| 6 | `B_silu` | queued, job 47300 | | | | | |
-| 7 | `AelemB_sig` | queued, job 47301 | | | | | |
-| 8 | `AelemB_silu` | queued, job 47302 | | | | | |
+| 4 | `Aelem_silu` | `n3lhpvy5` | 3.1289 | −0.0177 | 3.540 (+1.7%) | 73.0 (+3.5%) | tie |
+| 5 | `B_sig` | `r6f5azgc` | 3.1543 | +0.0062 | 3.560 (+2.2%) | 73.0 (+3.5%) | tie |
+| 6 | `B_silu` | `1dtc1vj0` | 3.2168 | +0.0737 | 3.580 (+2.8%) | 73.0 (+3.5%) | loss |
+| 7 | `AelemB_sig` | `5kjz5zlw` | 3.1299 | −0.0166 | 3.579 (+2.8%) | 73.9 (+4.8%) | tie |
+| 8 | `AelemB_silu` | `368693is` | 3.1602 | +0.0152 | 3.589 (+3.0%) | 73.9 (+4.8%) | tie |
 
-**Each headwise arm lost to one blow-up, not to a steady deficit.** The gap to `control` by
-window of steps:
+- **The verdict column is the ±0.022 band.** The rules above also make a tie that costs time a
+  loss. Every gated arm is 1.7–3.0% slower per step, so by that rule the five ties are losses
+  too, and `Aelem_sig` is the one arm left standing.
+- **`final_ce` agrees** with every gap, within its ±0.008.
+- **Sigmoid beat SiLU in both pairs that trained cleanly:** by 0.011 at A (`Aelem_sig` against
+  `Aelem_silu`), inside the band and equal to Qwen's gap, and by 0.032 at A+B, outside it. At B
+  the SiLU arm blew up; at A headwise both arms did.
+- **B added nothing:** `B_sig` alone is a tie at +0.006 (Qwen: −0.002), and `AelemB_sig` is
+  0.012 behind `Aelem_sig`.
+- **A fell short of Qwen's gains:** −0.029 against the expected −0.045 under sigmoid, and
+  −0.018 against −0.034 under SiLU.
+
+**The three losses are blow-ups, not steady deficits.** Each arm led the control until it blew
+up, and none caught up by the end:
+
+| Arm | Gap before | Blow-up | Worst gap | Last-500 gap |
+|---|---:|---|---:|---:|
+| `Ahead_sig` | −0.05 (steps 300–440) | steps 442–650; grad norm 8.2 at step 465, where the control's 99th percentile is 0.27 | +6.05 at step 466 | +0.078 |
+| `Ahead_silu` | −0.51 (steps 50–65) | steps 72–92 | +2.75 at step 89 | +0.049 |
+| `B_silu` | −0.47 (steps 50–65) | steps 68–85 | +1.38 at step 82 | +0.074 |
+
+- Both SiLU blow-ups came 30–55 steps after the LR peaked (warmup ends at step 38), so before
+  step 100, where the spike rule starts counting. The spike counts below therefore show only
+  `Ahead_silu`'s tail (steps 101–105) and nothing for `B_silu`. The 4-of-9 summary put
+  `Ahead_silu`'s jump at steps 101–108; that was the tail.
+- All four SiLU arms start fast: 0.4–0.8 ahead of the control over steps 20–60. The two that
+  did not blow up gave most of it back: `Aelem_silu` ends 0.018 ahead, and `AelemB_silu` falls
+  behind from about step 1500.
+- Headwise and elementwise A have the same init, LR and weight decay. They differ only in the
+  width of `read_gate_proj`: 12 against 768. With one seed each, it is not known whether every
+  headwise run blows up.
+
+The gap to `control` by window of steps:
 
 | Arm | 0–100 | 100–250 | 250–500 | 500–1000 | 1000–1500 | 1500–2000 | 2000–2500 | 2500–3000 | 3000–3315 | last 500 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `Ahead_sig` | −0.063 | −0.061 | +0.380 | +0.414 | +0.162 | +0.116 | +0.095 | +0.085 | +0.080 | +0.078 |
 | `Ahead_silu` | −0.007 | +0.550 | +0.285 | +0.141 | +0.090 | +0.069 | +0.059 | +0.054 | +0.051 | +0.049 |
 | `Aelem_sig` | −0.135 | −0.163 | −0.107 | −0.059 | −0.038 | −0.032 | −0.030 | −0.029 | −0.028 | −0.029 |
+| `Aelem_silu` | −0.525 | −0.327 | −0.162 | −0.076 | −0.043 | −0.029 | −0.022 | −0.019 | −0.018 | −0.018 |
+| `B_sig` | +0.097 | +0.003 | −0.023 | −0.008 | +0.002 | +0.005 | +0.006 | +0.007 | +0.006 | +0.006 |
+| `B_silu` | −0.168 | +0.177 | +0.147 | +0.115 | +0.095 | +0.086 | +0.080 | +0.077 | +0.074 | +0.074 |
+| `AelemB_sig` | +0.021 | −0.025 | −0.046 | −0.030 | −0.021 | −0.019 | −0.018 | −0.017 | −0.017 | −0.017 |
+| `AelemB_silu` | −0.461 | −0.300 | −0.119 | −0.032 | −0.002 | +0.008 | +0.012 | +0.014 | +0.015 | +0.015 |
 
-- `Ahead_sig` led until step ~440. Over steps 442–500 its loss rose to as much as 6 nats above
-  the control's: grad norm 8.2 at step 465, where the control's 99th percentile is 0.27. It
-  never caught up.
-- `Ahead_silu` jumped at steps 101–108, to 1.3 above the control, and was still 0.05 behind at
-  the end.
-- `Aelem_sig` led the whole way without a spike. Its lead fell from 0.16 early to a steady 0.03
-  from step 1500 on.
-- The headwise and elementwise gates have the same init, LR and weight decay. They differ only
-  in the width of `read_gate_proj`: 12 against 768. With one seed each, it is not known whether
-  every headwise run blows up.
+`Aelem_sig` led the whole way without a spike. Its lead fell from 0.16 early to a steady 0.03
+from step 1500 on.
 
 **Readouts at the last eval**, each the mean over the 12 layers:
 - `head_mean_min` is the lowest head's mean gate, the minimum over the layers.
 - Entropy and sink mass come from the last heavy-metric step.
 - Loss spikes are steps after step 100 that sit more than 0.1 above the median of the 50 steps
   before them.
+- `below_0` is logged only under SiLU: a sigmoid gate cannot go below 0.
 
-| Arm | Attention entropy (norm.) | Sink mass | A mean | A below 0.05 | A below 0 | A `head_mean_min` | Loss spikes |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `control` | 0.534 | 0.181 | | | | | 0 |
-| `Ahead_sig` | 0.510 | 0.176 | 0.467 | 0.016 | | 0.067 | 62 |
-| `Ahead_silu` | 0.546 | 0.134 | 0.591 | 0.469 | 0.440 | −0.246 | 5 |
-| `Aelem_sig` | 0.531 | 0.127 | 0.335 | 0.127 | | | 0 |
+| Arm | Attention entropy (norm.) | Sink mass | A mean | A below 0.05 | A below 0 | A `head_mean_min` | B mean | B below 0.05 | B below 0 | Loss spikes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `control` | 0.534 | 0.181 | | | | | | | | 0 |
+| `Ahead_sig` | 0.510 | 0.176 | 0.467 | 0.016 | | 0.067 | | | | 62 |
+| `Ahead_silu` | 0.546 | 0.134 | 0.591 | 0.469 | 0.440 | −0.246 | | | | 5 |
+| `Aelem_sig` | 0.531 | 0.127 | 0.335 | 0.127 | | | | | | 0 |
+| `Aelem_silu` | 0.557 | 0.112 | 0.465 | 0.443 | 0.402 | | | | | 0 |
+| `B_sig` | 0.520 | 0.174 | | | | | 0.518 | 0.018 | | 0 |
+| `B_silu` | 0.528 | 0.164 | | | | | 0.791 | 0.327 | 0.293 | 0 |
+| `AelemB_sig` | 0.550 | 0.116 | 0.351 | 0.136 | | | 0.622 | 0.013 | | 0 |
+| `AelemB_silu` | 0.566 | 0.123 | 0.403 | 0.464 | 0.424 | | 1.035 | 0.279 | 0.252 | 0 |
 
-The elementwise sigmoid gate cut the sink's share of attention from 0.18 to 0.13: the gate does
-part of the sink's job, which is Qwen's mechanism.
+- **A takes over part of the sink's job; B does not.** Every elementwise A arm cut the sink's
+  share of attention from 0.18 to 0.11–0.13, and so did headwise SiLU (0.13). B alone left it
+  at 0.16–0.17, and headwise sigmoid at 0.18. This is Qwen's mechanism, and it shows only at A.
+- **Sigmoid A is sparse; sigmoid B is not.** A's mean is 0.34–0.35, with 13–14% of its values
+  below 0.05. B's mean is 0.52–0.62, with 1–2% below 0.05.
+- **Under SiLU, 40–44% of A's values and 25–29% of B's are below 0.** SiLU's B has a mean of
+  0.79–1.04: it rescales the output more than it gates it.
+
+**Recommendation for Stage 2**, item by item from the list below:
+
+| Stage 2 item | Its condition | Holds? | Recommended |
+|---|---|---|---|
+| A second seed of the winner and the control | the winner's gap between 0.022 and 0.044 | yes: 0.029 | **yes, 2 runs** |
+| The winner at LR 2⁻⁷ | A wins | yes | **yes, 1 run** |
+| The winner at h16 | A wins | yes | already running: `h16_Aelem_sig` against `h16_control` in the h16 screen |
+| 3 more seeds each of sigmoid and SiLU at A | they tie at A | yes: 0.011 apart | optional, 6 runs |
+| A headwise with the sink off, sigmoid and SiLU | A wins | yes | no: headwise blew up under both activations |
+| A headwise + B, both activations | none | | no: headwise and SiLU B blew up |
+| The open init | A ties | no | no |
+| Mixed activations | each gate prefers a different activation | no: both prefer sigmoid | no |
+| AME against dense, gates on both | none; needs code | | not now |
+
+- **The recommended runs**, at h12 on entropy and paired as in Stage 1:
+  1. `Aelem_sig` and `control` with a second seed: whether the win holds;
+  2. `Aelem_sig` at LR 2⁻⁷, against the 2⁻⁸ control: whether the gate moves AME's best LR.
+- **Cost:** about 12 GPU-h, one wave. Entropy's h100 budget had 1,107 GPU-h left at 05:55 on
+  11-28, about 960 after the h16 screen.
+- **The SiLU seeds are optional.** Sigmoid already leads in both clean pairs, and SiLU blew up
+  in two of its four arms. Run them only if SiLU at A still matters.
+- **The h16 screen**, now running, repeats every arm at h16. It shows whether the blow-ups
+  recur and whether `Aelem_sig`'s win carries over to h16.
 
 ### The h16 screen: 9 runs on 4 GPUs (Maciej, 2026-11-28)
 
@@ -805,6 +868,8 @@ h16's own LR and token budget, on 4 GPUs per run, on entropy.
   - The final checkpoints, about 23 GB each, go to `/storage_nvme_3/mstefaniak/ame_gate_h16/<arm>`.
 - **Submitted** on 2026-11-28 at 01:52: jobs 47392 (`control`) to 47400 (`AelemB_silu`), in
   Stage 1's order, from the cemetery branches `gate_h16_<arm>_lr8_2026-11-28_01-*`.
+- **Running:** the control (`yp9nytah`) started at 05:46 on 11-28 and passed its start check:
+  step-0 loss 11.25, 1.759 s/step. The other eight wait for free GPUs on h100a.
 - **Cost:** about 4 h per run, so about 150 GPU-h for the nine. That is from about 1,128
   GPU-h left under entropy's lifetime cap of 100,000 GPU-minutes.
   - The standard twin `8etlkkts` took 4.20 h on LEM, and LEM's H100s ran AME h12 about 10%
