@@ -1,10 +1,17 @@
 # AME inference analysis: plan
 
-**Status (2026-11-28): decisions settled 2026-11-27 (Maciej), including the second format (resume checkpoints), W&B `keep` and the fast exact skip.
-P0 is being built on branch `ame_export` (worktree `~/code/nano-ame-export`, at `29cb3060`). Steps 1–16 are done, and so is step 17 except its 4-GPU run, which is queued on LEM; see [Records](#records).** P0 covers the two checkpoint formats,
+**Status (2026-11-28): P0 is built, on branch `ame_export` (worktree `~/code/nano-ame-export`), code at `29cb3060`, not merged and not pushed.** It holds:
+- the export format, its loader and the converter;
+- the holdout replay;
+- format 2, the resume checkpoints (DCP for every save, v2 bank sidecars, the manifest);
+- continuation after a failure: `resume: auto`, the clean stop, requeue and `scripts/resume_run.py`;
+- the W&B continuation (`keep`) and the fast exact data skip;
+- the trainer's final export, and the standard configs that use all of it.
+
+All 18 steps are done. The CPU gate, the slow tests and black are green, and the validation tables A, B and C are filled; see [Records](#records). The merge into `ame_main` waits for Maciej's OK. Decisions settled 2026-11-27 (Maciej): the second format, W&B `keep` and the fast exact skip. P0 covers the two checkpoint formats,
 the converter, continuation after a failure, and the training-side changes, and has a step-by-step
 [implementation plan](#implementation-plan-p0). The evaluation phases P1–P3 are
-[scoped](#later-the-evaluation-phases); each gets its own detailed plan once P0 is done.
+[scoped](#later-the-evaluation-phases); each gets its own detailed plan next.
 
 **Goal of the whole effort:** measure what AME costs and what it loses at inference against dense:
 - wall-clock time, for prefill and decode;
@@ -553,7 +560,7 @@ The converter is built first, for two reasons: the baselines need it as soon as 
   - Lesson: the full gate runs after every step.
 - **For step 17 (`ea0fb025`):** "Checkpoint complete" and "Export complete" log their wall time. In `keep` mode, each redone step's loss is logged (`Redone step <s>: train/loss <v>`), since its W&B row stays the failed job's.
 
-**Step 17 (code `7e2b08fe`; `29cb3060` after it).** GPU runs: tables [B](#b-the-new-save-path-on-gpus-step-17) and [C](#c-continuation-on-gpus-step-17).
+**Step 17 (code `7e2b08fe`; `29cb3060` after it).** GPU runs: tables [B](#b-the-new-save-path-on-gpus-step-17) and [C](#c-continuation-on-gpus-step-17), all filled.
 - **Departures from the plan:**
   - **Submission:** the runs were not submitted with `run_exp.py`, which pushes a cemetery branch to GitHub. Each experiment dir is a clone of a `git bundle` of `ame_export`, with the config composed as `run_exp.py` composes it and `exp.job` from the same builder. The W&B key reaches the job through `sbatch`'s environment, from stdin.
   - **Clusters:** the 1-GPU kill test ran on entropy, not LEM, because LEM's queue was a day long (tests may run on entropy, Maciej 2026-11-21).
@@ -569,7 +576,23 @@ The converter is built first, for two reasons: the baselines need it as soon as 
     - The space was freed at once. The gate runs checkpoint to the node's NVMe and were not hit, beyond at most a few minutes of their logs.
     - On entropy, checkpoints and exports now go to `/storage_nvme_3/mstefaniak/...`, as the gate runs' do.
   - **The kill watchers waited for the wrong checkpoint.** They looked for `step_49` / `step_99`, but periodic checkpoints land on multiples of the interval (`step_50`, `step_100`). They were re-armed, and LEM's USR1 was sent by hand right after `step_50`.
-- **GPU time:** about 1.3 GPU-hours so far (step 5's replays included). The 4-GPU LEM run adds about 2.
+- **The 4-GPU run (FSDP2, banks at mp=4) on LEM:**
+  - continued from the killed job's `step_100` and redid steps 101–122, every loss bitwise equal to the killed job's;
+  - wrote the export through the in-memory gathers on real GPUs;
+  - removed the killed job's periodic checkpoints once the export existed.
+- **Intervals:** a checkpoint costs 6–13 s at these sizes (37 GB for h20 should take well under a minute), under 0.3% of an hour of training. The T5 intervals of about one hour stand.
+- **GPU time:** about 2.6 GPU-hours for steps 5 and 17 together, the failed entropy try included.
+
+**Step 18 (2026-11-28).** Gate on `ame_export` at `29cb3060` (code), against step 1's baseline on `e5ab45cb`:
+
+| Check | Step 1 (baseline) | Step 18 |
+|---|---|---|
+| CPU gate (`-m "not gpu and not slow and not network"`) | 580 passed, 0 skipped, 0 failed, 0 errors | **687 passed, 0 skipped, 0 failed, 0 errors** (43 deselected by marker) |
+| Slow CPU tests (`-m "slow and not gpu and not network"`) | 7 passed, 0 failed | **27 passed, 0 failed** |
+| `black --check --extend-exclude='\.ipynb$' .` | | clean (89 files) |
+
+- **Nothing pushed:** `ame_export` has no upstream, and origin has no such branch.
+- **`ame_main`:** the commits since `e5ab45cb`, this file's and other sessions', touch only `documents/`.
 
 ### Validation
 
@@ -599,7 +622,7 @@ Runs of the standard configs cut short (`n_steps` 200 / 150 / 120, `save.interva
 |---|---|---|---|---|
 | AME h12, 1 GPU, entropy (`47424` → `47426`) | 9 files, 13 GB: the DCP shard (2.2 GB), one v2 bank slice (11.1 GB: masters + AdamW moments), the manifest, config, resume, trainer and training state, token counts | 6.0–8.5 s per checkpoint (node NVMe); export 4.2 GB in 7.5 s | 6.076171875 | **6.076171875 (6.0775): bitwise** |
 | AME h12, 1 GPU, LEM (`6456703`, the requeue run) | the same 9 files, 13 GB | 11.2–12.8 s (Lustre); export 5.1 s | 6.57421875 | **6.57421875 (6.5779): bitwise** |
-| AME h16, 4 GPUs (FSDP2, mp=4), LEM (`6456702`) | pending: queued on LEM | | | |
+| AME h16, 4 GPUs (FSDP2, mp=4), LEM (`6456702` → `6457804`) | 18 files, 23 GB: 4 DCP shards (1.07 GB each), 4 v2 bank slices (4.95 GB each), 4 per-rank resume states, the manifest, config, trainer and training state, token counts | 6.9–8.3 s per checkpoint, the 4 ranks writing in parallel (Lustre); export 7.5 GB in 12.8 s (the FSDP2 and bank gathers included) | 6.5234375 | 6.53125 (6.5306): +0.0078, within the FSDP2 bound of 0.01 (the replay runs on one GPU) |
 
 - **The manifest and the export meta** carry the run's commit (`7e2b08fe`, the clone's HEAD), its layout and numerics as trained, and `final_ce`.
 - **What a finished run keeps:** the final checkpoint and the export. Its periodic checkpoints are removed once the export exists, and no STOP, REQUEUE or RUNNING marker is left.
@@ -609,8 +632,8 @@ Runs of the standard configs cut short (`n_steps` 200 / 150 / 120, `save.interva
 
 | Run | Stopped at / by | Continued from | Redone losses vs first job | W&B | Final export |
 |---|---|---|---|---|---|
-| AME h12, 1 GPU, entropy | step ~128, `scancel --full --signal=KILL` (a node failure) | `step_100`, by `resume_run.py` (new job `47426`) | steps 101–128: 27 of 28 bitwise, one differs by one bf16 ulp (0.03125 at 6.5) | one run (`w6ebczw9`), 200 rows, one per step; the redone steps keep the first job's rows (`keep`); `run_env_history` names both jobs and the step continued from | written by the continuation; replays its `final_ce` bitwise |
-| AME h16, 4 GPUs, LEM | pending: queued on LEM | | | | |
+| AME h12, 1 GPU, entropy | step ~128, `scancel --full --signal=KILL` (a node failure) | `step_100`, by `resume_run.py` (new job `47426`) | steps 101–128: 27 of 28 bitwise; step 121 differs by one bf16 ulp (6.40625 against 6.375) | one run (`w6ebczw9`), 200 rows, one per step; the redone steps keep the first job's rows (`keep`); `run_env_history` names both jobs and the step continued from | written by the continuation; replays its `final_ce` bitwise |
+| AME h16, 4 GPUs (FSDP2, mp=4), LEM | step 122, `scancel --full --signal=KILL` | `step_100`, by `resume_run.py` (new job `6457804`) | steps 101–122: **22 of 22 bitwise** | one run (`6i8io37m`), 150 rows, one per step; `run_env_history` names both jobs | written by the continuation; the killed job's periodic checkpoints removed after it |
 | AME h12, 1 GPU, entropy: requeue | step 65, `scancel --batch --signal=USR1`: a clean stop with a checkpoint | `step_65`, the same job id (`47425`) requeued itself | none redone: the clean stop saved the step it stopped at | one run (`h6gt2dam`), 120 rows, one per step | written; `final_ce` 6.578125 |
 | AME h12, 1 GPU, LEM: requeue | step 57, USR1 (sent by hand, see the record) | `step_57`, the same job id (`6456703`) requeued itself | none redone | one run (`m1itsjwa`), 120 rows, one per step | written; replays its `final_ce` bitwise |
 
