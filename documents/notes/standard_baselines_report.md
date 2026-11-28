@@ -1,12 +1,13 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-28 13:50 CET):** all ten have started, and six are done.
-- h12: AME trails dense by 0.070 ([below](#ame-against-dense)).
+**Status (2026-11-28 14:10 CET):** all ten have started, and seven are done.
+- AME trails dense at every size so far ([below](#ame-against-dense)): +0.070 at h12
+  (1 GPU), +0.033 at h16 and +0.047 at h20 (4 GPUs), the last two narrowing through training.
 - 1 GPU against 4 GPUs, dense h16: a tie, −0.002 ([below](#1-gpu-against-4-gpus)).
 - **`dense_h20` (1 GPU) blew up at step 153**, the first step at the peak LR; at step 3500 it
   was still 0.036 behind its twin (Log, 11:22).
-- Next: `ame_h20_4gpu` about 14:00 and `ame_h16` about 15:20 today, which completes h16. The
-  last run should end about 2026-11-30 07:00.
+- Next: `ame_h16` about 15:20 today, which completes h16. `dense_h20` should end about
+  2026-11-30 02:15 and `ame_h20` about 07:00.
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -32,7 +33,7 @@ sooner, and comparing each pair shows what the GPU count changes
 | `dense_h20` | v3 | 2⁻⁹ | 16B (15259) | 4 × 128 | 72 h | ~47 h, ~11 s/step | 6449450 | `98hxvvhv` | RUNNING since 11-28 00:04; blew up at step 153 (Log) | |
 | `ame_h16_4gpu` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~4 h, ~1.85 s/step | 6449479 | `8etlkkts` | COMPLETED 11-27 21:23, 4.20 h | 2.8848 |
 | `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | `euohd18e` | COMPLETED 11-28 03:32, 3.43 h | 2.8428 |
-| `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | `vmoh0pel` | RUNNING since 11-28 00:05 | |
+| `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | `vmoh0pel` | COMPLETED 11-28 13:48, 13.71 h | 2.6934 |
 | `dense_h20_4gpu` | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11 h, 2.52 s/step | 6449482 | `epkgui9l` | COMPLETED 11-28 11:22, 11.28 h | 2.6406 |
 
 The first six use one H100 each. The `_4gpu` twins use one whole node each (4 H100), with
@@ -78,13 +79,21 @@ Cemetery clones, under `/lustre/pd03/plgrid/plgllmefficont3/nano/plgmstefaniak/l
 
 At each H the two runs share data order, steps and schedule, so the gap is paired: the mean
 of (AME − dense) `steps/train/loss` over the last 500 steps (`scripts/paired_gap.py`, on
-branch `bank_sigma_grid`).
+branch `bank_sigma_grid`). The 4-GPU twins pair with each other the same way.
 
-| H | AME `final_ce` | dense `final_ce` | Δ `final_ce` | Paired gap, last 500 | v2's paired gap |
+| Pair | AME `final_ce` | dense `final_ce` | Δ `final_ce` | Paired gap, last 500 | v2's paired gap |
 |---|---:|---:|---:|---:|---:|
-| h12 | 3.1445 | 3.0664 | +0.078 | +0.070 | +0.047 |
-| h16 | | | | | |
-| h20 | | | | | |
+| h12, 1 GPU | 3.1445 | 3.0664 | +0.078 | +0.070 | +0.047 |
+| h16, 1 GPU | | | | | |
+| h16, 4 GPUs | 2.8848 | 2.8428 | +0.042 | +0.033 | |
+| h20, 1 GPU | | | | | |
+| h20, 4 GPUs | 2.6934 | 2.6406 | +0.053 | +0.047 | |
+
+- **h16 and h20, 4 GPUs** (2026-11-28 13:48): AME trails dense at both, beyond the 0.022
+  band. Unlike h12, the gap narrows through the second half: at h16 +0.064, +0.049, +0.036
+  in quarters 2–4, at h20 +0.087, +0.070, +0.052. Each `final_ce` gap agrees with its
+  train-loss gap within precision. At h20 this is the clean pair, since dense's 1-GPU run
+  blew up at step 153 ([below](#1-gpu-against-4-gpus)).
 
 - **h12:** AME trails dense, as it did in v2 (`4fknyjba` against `p15ixjnf`), and the gap is
   0.023 wider. That is about one AME noise band (0.022), so one run per model cannot tell
@@ -134,7 +143,7 @@ numerics:
 | dense h16 | 2.8467 | 2.8428 | −0.004 | −0.002 | 6.15 → 1.53 (4.0×) | 41.8 → 35.7 GiB |
 | AME h16 | | 2.8848 | | | | |
 | dense h20 | | 2.6406 | | | | |
-| AME h20 | | | | | | |
+| AME h20 | | 2.6934 | | | | |
 
 - **dense h16: a tie** (2026-11-28 13:39). The paired gap is −0.001 to −0.002 in each of the
   last three quarters, and the `final_ce` difference is well inside its precision. The twin
@@ -329,3 +338,20 @@ numerics:
   - With it, dense h16's 1-GPU against 4-GPU comparison is complete: a tie
     ([above](#1-gpu-against-4-gpus)).
   - The LEM file quota at 13:42: 924,173 files.
+- **2026-11-28, 13:48.** `ame_h20_4gpu` completed in 13.71 h and passed the end check:
+  - `final_ce` 2.6934 over 8,192 samples;
+  - the mean train loss over the last 500 steps is 2.6435;
+  - all 15259 steps ran, with no non-finite loss; W&B lacks step 1668, as for
+    `dense_h20_4gpu`;
+  - the one flagged spike, at step 6240 (+0.10 over the median), is a hard batch: the dense
+    twin's loss rises at the same step, and the AME − dense gap is 0.083–0.085 before and
+    after it;
+  - 3.080 s/step, the median;
+  - peak memory 66.6 GiB per GPU;
+  - the sharded checkpoint and the four bank shards (36 GB in all) are saved, and the log
+    shows no error.
+  - With it, both 4-GPU pairs are complete: AME trails dense by +0.033 at h16 and +0.047 at
+    h20 ([above](#ame-against-dense)).
+  - Its 1-GPU pair, `ame_h20`, is at step 3900 of 15259 and tracks it: −0.001 over steps
+    3398–3897.
+  - The LEM file quota at 13:58: 924,199 files.
