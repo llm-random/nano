@@ -7,7 +7,8 @@ clean. GPU tests: 39 passed on h100a ([Stage 0](#stage-0-before-any-run)). What 
 where it departs from the plan: [As built](#as-built-on-ame_gate). Branch `ame_gate` (worktree
 `~/code/nano-ame-gate`, cut from `ame_main`), not merged into `ame_main`. Designed 2026-11-27
 (Maciej). [Experiments at h12](#experiments-at-h12): Stage 0 passed; in Stage 1, 4 of 9 runs
-have finished, and `Aelem_sig` is the only win so far.
+have finished, and `Aelem_sig` is the only win so far. The same nine arms at h16, on 4 GPUs
+each, are queued on entropy (jobs 47392–47400).
 
 Two gates in the style of the feed-forward's SwiGLU gate, `φ(W_g h) ⊙ (…)`, put on AME's
 attention. Each works alone, and both together are a valid config:
@@ -592,9 +593,10 @@ Scheduled as Stage 0 of [Experiments at h12](#experiments-at-h12).
 
 ## Experiments at h12
 
-**Status: Stage 0 passed; Stage 1 is running, with 4 of 9 runs finished on 2026-11-27 and 5
-queued on entropy ([results so far](#stage-1-the-screen-9-runs)).** Maciej agreed to the plan,
-with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
+**Status: Stage 0 passed. Stage 1 is running: 4 of 9 runs finished on 2026-11-27, and the
+other 5 have run since 01:45 on 11-28 ([results so far](#stage-1-the-screen-9-runs)). The
+[h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28), 9 runs on 4 GPUs each, is
+queued.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
 Maciej's choice after Stage 1.
 
 **The question.** At matched active parameters, does a gate beat the ungated AME h12, which
@@ -782,6 +784,43 @@ window of steps:
 
 The elementwise sigmoid gate cut the sink's share of attention from 0.18 to 0.13: the gate does
 part of the sink's job, which is Qwen's mechanism.
+
+### The h16 screen: 9 runs on 4 GPUs (Maciej, 2026-11-28)
+
+Asked by Maciej on 2026-11-28, while Stage 1 was running: Stage 1's nine arms at h16, at
+h16's own LR and token budget, on 4 GPUs per run, on entropy.
+
+- **Recipe:** `configs/standard/ame_h16_4gpu.yaml`, which is `ame_h16.yaml` (AME v4) on 4 GPUs:
+  - 8B tokens: 7630 steps of 1,048,576 tokens;
+  - LR 2⁻⁸ (AME h16's best n), banks at 4× the LR, bank init σ 1e-4;
+  - micro-batch 16 × grad-acc 8 on 4 GPUs;
+  - FSDP2 in bf16 mixed precision, with `reshard_after_forward: false`;
+  - the banks column-sharded over the 4 GPUs (`mem_parallel_size: 4`).
+- **What changes:** as in Stage 1, only `common.dff` and the gate options. The matched `dff`
+  is 4448, 4096 and 3744 for k = 0, 1 and 2.
+- **Configs:** `configs/ame_gate/h16_<arm>.yaml` (`89e00ed1` on `ame_gate`), with run names
+  `gate_h16_<arm>_lr8` and tag `4gpu`.
+  - Composed against the standard config, they differ only in the cluster keys, `dff`, the
+    gates, names, tags and the checkpoint path.
+  - The final checkpoints, about 23 GB each, go to `/storage_nvme_3/mstefaniak/ame_gate_h16/<arm>`.
+- **Submitted** on 2026-11-28 at 01:52: jobs 47392 (`control`) to 47400 (`AelemB_silu`), in
+  Stage 1's order, from the cemetery branches `gate_h16_<arm>_lr8_2026-11-28_01-*`.
+- **Cost:** about 4 h per run, so about 150 GPU-h for the nine. That is from about 1,128
+  GPU-h left under entropy's lifetime cap of 100,000 GPU-minutes.
+  - The standard twin `8etlkkts` took 4.20 h on LEM, and LEM's H100s ran AME h12 about 10%
+    slower than entropy's.
+  - Our 8-GPU cap fits two such runs at once, and only after the h12 runs end. With other
+    users' jobs on h100a, expect one or two at a time.
+- **Readouts:** with the banks sharded, attention entropy and sink mass are not logged. The
+  gate readout is logged; Stage 0 tested it under FSDP2.
+- **Not tested before the runs:** the gates together with column-sharded banks.
+  - The controller replaces only the `q_bank`/`k_bank` embeddings.
+  - Each rank gathers whole bank rows for its own batch, so the gates see what they see on
+    one GPU.
+  - The start check of the first gated run confirms this.
+- **Judging:** as in Stage 1, against this screen's own control. The ±0.022 band was measured
+  at h12; none is measured at h16
+  ([standard_baselines_report.md](standard_baselines_report.md)).
 
 ### Stage 2: follow-ups, chosen by Maciej after Stage 1
 
