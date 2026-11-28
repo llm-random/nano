@@ -9,7 +9,7 @@ where it departs from the plan: [As built](#as-built-on-ame_gate). Branch `ame_g
 (Maciej). [Experiments at h12](#experiments-at-h12): Stage 0 passed; Stage 1 finished on
 2026-11-28 with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a
 blow-up. Stage 2 waits for Maciej's choice. The same nine arms at h16, on 4 GPUs each, run on
-entropy (jobs 47392–47400; the control started at 05:46 on 11-28).
+entropy (jobs 47392–47400): the control is done, `final_ce` 2.8857.
 
 Two gates in the style of the feed-forward's SwiGLU gate, `φ(W_g h) ⊙ (…)`, put on AME's
 attention. Each works alone, and both together are a valid config:
@@ -868,8 +868,11 @@ h16's own LR and token budget, on 4 GPUs per run, on entropy.
   - The final checkpoints, about 23 GB each, go to `/storage_nvme_3/mstefaniak/ame_gate_h16/<arm>`.
 - **Submitted** on 2026-11-28 at 01:52: jobs 47392 (`control`) to 47400 (`AelemB_silu`), in
   Stage 1's order, from the cemetery branches `gate_h16_<arm>_lr8_2026-11-28_01-*`.
-- **Running:** the control (`yp9nytah`) started at 05:46 on 11-28 and passed its start check:
-  step-0 loss 11.25, 1.759 s/step. The other eight wait for free GPUs on h100a.
+- **Progress:**
+  - `control` (`yp9nytah`): done at 09:44 on 11-28, in 3.95 h. `final_ce` 2.8857, 1.761
+    s/step, peak 45.8 GiB, no spikes. Its LEM twin `8etlkkts` ended at 2.8848.
+  - `Ahead_sig` (`hrbsn8bo`): started at 09:44; 1.790 s/step (+1.6%).
+  - The other seven wait for free GPUs on h100a.
 - **Cost:** about 4 h per run, so about 150 GPU-h for the nine. That is from about 1,128
   GPU-h left under entropy's lifetime cap of 100,000 GPU-minutes.
   - The standard twin `8etlkkts` took 4.20 h on LEM, and LEM's H100s ran AME h12 about 10%
@@ -882,7 +885,8 @@ h16's own LR and token budget, on 4 GPUs per run, on entropy.
   - The controller replaces only the `q_bank`/`k_bank` embeddings.
   - Each rank gathers whole bank rows for its own batch, so the gates see what they see on
     one GPU.
-  - The start check of the first gated run confirms this.
+  - Checked at `Ahead_sig`'s start: it trains with a finite loss, and its step-100 eval logged
+    the read gate for all 16 layers (mean 0.73).
 - **Judging:** as in Stage 1, against this screen's own control. The ±0.022 band was measured
   at h12; none is measured at h16
   ([standard_baselines_report.md](standard_baselines_report.md)).
