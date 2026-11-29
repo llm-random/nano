@@ -1,6 +1,6 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-28 15:40 CET):** eight of the ten are done; h12 and h16 are complete.
+**Status (2026-11-30 01:05 CET):** eight of the ten are done; h12 and h16 are complete.
 - AME trails dense at every size so far ([below](#ame-against-dense)): +0.070 at h12,
   +0.032 at h16 (+0.033 on 4 GPUs) and +0.047 at h20 (4 GPUs); at h16 and h20 the gap
   narrows through training.
@@ -9,6 +9,8 @@
 - **`dense_h20` (1 GPU) blew up at step 153**, the first step at the peak LR; at step 3500 it
   was still 0.036 behind its twin (Log, 11:22).
 - Still running: `dense_h20`, ending about 2026-11-30 02:15, and `ame_h20`, about 07:00.
+- **Rerun of dense h20 on 4 GPUs** (Maciej, 2026-11-30): job 6469038, queued 00:59, the
+  same job as `dense_h20_4gpu` (Log).
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -36,6 +38,7 @@ sooner, and comparing each pair shows what the GPU count changes
 | `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | `euohd18e` | COMPLETED 11-28 03:32, 3.43 h | 2.8428 |
 | `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | `vmoh0pel` | COMPLETED 11-28 13:48, 13.71 h | 2.6934 |
 | `dense_h20_4gpu` | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11 h, 2.52 s/step | 6449482 | `epkgui9l` | COMPLETED 11-28 11:22, 11.28 h | 2.6406 |
+| `dense_h20_4gpu`, rerun | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11.3 h, 2.56 s/step | 6469038 | | PENDING since 11-30 00:59 | |
 
 The first six use one H100 each. The `_4gpu` twins use one whole node each (4 H100), with
 FSDP2 and bf16 from its mixed precision; AME's banks are column-sharded over the four GPUs.
@@ -375,3 +378,16 @@ numerics:
   - With it, h16 is complete: 1 GPU ties 4 GPUs for both models, and AME trails dense by
     +0.032 on 1 GPU and +0.033 on 4 ([above](#1-gpu-against-4-gpus)).
   - The LEM file quota at 15:31: 924,235 files.
+- **2026-11-30, 00:59. Rerun of dense h20, on 4 GPUs.** Maciej chose this over a 1-GPU rerun
+  of `dense_h20`. Job 6469038 is the same `exp.job` submitted again from the twin's clone
+  (`std_dense_h20_lr9_v3_4gpu_2026-11-27_01-58-37`, head `4f464f5`, unchanged), so code,
+  config, seed and data order equal `epkgui9l`'s.
+  - The new job ID gives it its own checkpoint directory. `checkpoint.load.path` is null and
+    `new_wandb_job` is true, so it starts at step 0 in a new W&B run, under the same name.
+  - The W&B key went over stdin.
+  - **What it can show:** whether dense h20 at 2⁻⁹ also blows up on 4 GPUs, which would put
+    the episode on the recipe rather than on the 1-GPU path. If it stays clean, it gives the
+    spread between two same-config 4-GPU runs (paired against `epkgui9l`) and a second
+    AME − dense gap at h20 (paired against `vmoh0pel`).
+  - **The start check adds one test:** whether its losses equal `epkgui9l`'s step for step.
+    If they do, 4-GPU runs are deterministic, and the rerun can only repeat `epkgui9l`.
