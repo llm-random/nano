@@ -1,22 +1,22 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-30 13:45 CET):** eight of the ten are done; h12 and h16 are complete.
-LEM's Lustre was slow to read from about 11-29 evening to about 13:20 today (Log, 11-30
-03:20 and 13:35); all three running jobs now run at their normal pace.
+**Status (2026-11-30 14:45 CET):** nine of the ten are done, and the rerun runs; h12 and h16
+are complete. LEM's Lustre was slow to read from about 11-29 evening to about 13:20 today
+(Log, 11-30 03:20 and 13:35); the two running jobs now run at their normal pace.
 - AME trails dense at every size so far ([below](#ame-against-dense)): +0.070 at h12,
   +0.032 at h16 (+0.033 on 4 GPUs) and +0.047 at h20 (4 GPUs); at h16 and h20 the gap
   narrows through training.
 - 1 GPU against 4 GPUs at h16: a tie for both models, −0.002 (dense) and −0.001 (AME)
-  ([below](#1-gpu-against-4-gpus)).
-- **`dense_h20` (1 GPU) blew up at step 153**, one step after the LR reached its peak; at
-  step 3500 it was still 0.036 behind its twin (Log, 11:22).
+  ([below](#1-gpu-against-4-gpus)). Dense h20: −0.017, mostly what the 1-GPU run's spike
+  still costs; the rerun will tell the two apart.
+- **`dense_h20` (1 GPU) blew up at step 153**, one step after the LR reached its peak, and
+  ended 0.017 behind its twin, `final_ce` 2.6553 against 2.6406 (Log, 11-30 14:11).
 - **Rerun of dense h20 on 4 GPUs** (Maciej, 2026-11-30): job 6469038, the same job as
   `dense_h20_4gpu`, W&B `8b4qlmnr`. **It blew up as well, at steps 145–158** (Log, 11-30
   13:35), so the episode is not specific to the 1-GPU path. Its losses first differ from its
   twin's at step 17: 4-GPU runs are not deterministic, and the rerun is a second sample.
-- Still running: `dense_h20` at step 15084 of 15259, ending about 14:10; `ame_h20` at step
-  14092, ending about 17:40 (limit 12-01 00:01); the rerun at step 193, ending about 00:25
-  (limit 12-01 02:56).
+- Still running: `ame_h20`, ending about 17:40 (limit 12-01 00:01), and the rerun, ending
+  about 00:25 (limit 12-01 02:56).
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -39,7 +39,7 @@ sooner, and comparing each pair shows what the GPU count changes
 | `ame_h16` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 16 × 32 | 24 h | ~15.5 h, 7.1 s/step | 6449447 | `epfihxym` | COMPLETED 11-28 15:21, 15.36 h | 2.8857 |
 | `dense_h16` | v3 | 2⁻⁹ | 8B (7630) | 16 × 32 | 24 h | ~14 h, 6.27 s/step | 6449448 | `l8anei0x` | COMPLETED 11-28 13:39, 13.66 h | 2.8467 |
 | `ame_h20` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 × 128 | 72 h | ~50 h, ~12 s/step | 6449449 | `na8p88rh` | RUNNING since 11-28 00:01 | |
-| `dense_h20` | v3 | 2⁻⁹ | 16B (15259) | 4 × 128 | 72 h | ~47 h, ~11 s/step | 6449450 | `98hxvvhv` | RUNNING since 11-28 00:04; blew up at step 153 (Log) | |
+| `dense_h20` | v3 | 2⁻⁹ | 16B (15259) | 4 × 128 | 72 h | ~47 h, ~11 s/step | 6449450 | `98hxvvhv` | COMPLETED 11-30 14:11, 62.11 h (Lustre stalls); blew up at step 153 (Log) | 2.6553 |
 | `ame_h16_4gpu` | v4 | 2⁻⁸, banks 4× | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~4 h, ~1.85 s/step | 6449479 | `8etlkkts` | COMPLETED 11-27 21:23, 4.20 h | 2.8848 |
 | `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | `euohd18e` | COMPLETED 11-28 03:32, 3.43 h | 2.8428 |
 | `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | `vmoh0pel` | COMPLETED 11-28 13:48, 13.71 h | 2.6934 |
@@ -155,7 +155,7 @@ numerics:
 |---|---:|---:|---:|---:|---|---|
 | dense h16 | 2.8467 | 2.8428 | −0.004 | −0.002 | 6.15 → 1.53 (4.0×) | 41.8 → 35.7 GiB |
 | AME h16 | 2.8857 | 2.8848 | −0.001 | −0.001 | 6.95 → 1.87 (3.7×) | 72.6 → 45.9 GiB |
-| dense h20 | | 2.6406 | | | | |
+| dense h20 | 2.6553 | 2.6406 | −0.015 | −0.017 (1-GPU run spiked) | 11.37 → 2.56 (4.4×) | 23.4 → 50.9 GiB |
 | AME h20 | | 2.6934 | | | | |
 
 - **dense h16: a tie** (2026-11-28 13:39). The paired gap is −0.001 to −0.002 in each of the
@@ -167,12 +167,20 @@ numerics:
   GPU-hours (16.8 against 15.4), with 26.7 GiB less memory per GPU.
 - **So at h16 the GPU count changes neither model's result**, and the AME − dense gap is the
   same from either pair ([above](#ame-against-dense)).
-- **dense h20's 1-GPU run blew up at step 153** (Log, 2026-11-28 11:22). Its gap at the end
-  will include whatever that episode still costs, so this one pair cannot tell the GPU
-  count from chance. The same holds for AME against dense at h20 from the 1-GPU runs; the
-  4-GPU pair has no such episode. The 4-GPU rerun blew up as well, at steps 145–158 (Log,
-  2026-11-30 13:35), so the 1-GPU path is not needed for it; paired with `dense_h20`, it
-  compares two runs that both blew up.
+- **dense h20: −0.017, mostly what the 1-GPU run's spike still costs** (2026-11-30 14:11).
+  The 1-GPU run blew up at step 153 (Log, 2026-11-28 11:22). Its gap to the twin (1 − 4)
+  shrank from +0.84 at steps 100–499 to +0.085 at 1000–1999, +0.036 at 3000–3999 and
+  +0.022 at 6000–6999, then levelled off: +0.018 at 10000–10999, +0.016 at the end.
+  - The 4-GPU rerun blew up as well, at steps 145–158 (Log, 2026-11-30 13:35). Against the
+    twin it follows the same course so far: +0.97, +0.21 and +0.086 in the same windows (to
+    step 1500), and it runs 0.014 below the 1-GPU run at steps 1000–1500. Paired with
+    `dense_h20`, two runs that both blew up, it tells the GPU count apart from the spike
+    when it ends (about 00:25).
+  - The same holds for AME against dense at h20 from the 1-GPU runs; the 4-GPU pair has no
+    such episode.
+  - Speed: at their median pace the 1-GPU run needs 48.2 GPU-hours and the twin 43.4, 10%
+    fewer; the 1-GPU run's 62.11 h of wall time include the Lustre stalls. The twin's
+    micro-batch of 16 (against 4) costs more memory per GPU.
 
 ## How each run is checked
 
@@ -473,3 +481,15 @@ numerics:
   - **What the rerun measures now:** against its twin, what an early spike still costs at the
     end, on the same GPU count; against `dense_h20`, the GPU count between two runs that both
     spiked, at different steps and heights.
+- **2026-11-30, 14:11. `dense_h20` completed in 62.11 h and passed the end check:**
+  - `final_ce` 2.6553, the same in the Slurm log and in W&B;
+  - 15258 of 15259 steps logged, step 1668 missing, as in the twin's history; no non-finite
+    loss; step-0 loss 11.25;
+  - all 28 spike steps fall in the one episode, steps 153–180; the gradient norm peaked at
+    7.68 at step 155 and stayed under 1 after step 400;
+  - 11.37 s/step, the median; peak memory 23.4 GiB;
+  - the checkpoint is saved (`checkpoint/6449450/0/step_15258/`, 2 files, 7.0 GB), and the
+    log shows no error, only a rendezvous heartbeat warning at 11-29 21:46, during the
+    Lustre stalls.
+  - Against its twin (4 − 1): `final_ce` −0.015, paired gap −0.017 over the last 500 steps;
+    by quarter −0.159, −0.025, −0.019, −0.017 ([above](#1-gpu-against-4-gpus)).
