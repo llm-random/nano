@@ -33,6 +33,8 @@ common:
     no_rope_layers: null
     # Kimi K2's QK-Clip threshold on each head's max logit (arXiv 2507.20534); null is off, needs qk_norm off
     qk_clip: null
+    # attend only within each document; LLM finds the boundaries from EOS tokens
+    document_masking: false
   # Looped depth: blocks [n_prelude, n_blocks - n_coda) run n_loops times; n_loops 1 = plain stack.
   loop:
     n_loops: 1
@@ -44,6 +46,9 @@ common:
 
 model:
   _target_: src.core.model.LLM
+  document_masking: ${common.attention.document_masking}
+  # GPT-NeoX <|endoftext|>, which ends every document (checked 2026-11-12)
+  eos_token_id: 0
 
   embedding:
     _target_: src.core.model.TransformerEmbedding

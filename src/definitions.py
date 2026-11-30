@@ -47,6 +47,7 @@ class AttentionSchema:
     no_rope_layers: Any = MISSING
     # QK-Clip's max-logit threshold (src/core/optimizers.py qk_clip_); null is off.
     qk_clip: Optional[float] = MISSING
+    document_masking: bool = MISSING
 
 
 @dataclass

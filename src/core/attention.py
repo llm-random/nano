@@ -23,10 +23,15 @@ from functools import partial
 
 import torch.nn as nn
 
-from src.core.model import Linear, RoPEAttention, llm_random_weight_init
+from src.core.model import (
+    FLEX_BLOCK_SIZE,
+    Linear,
+    RoPEAttention,
+    llm_random_weight_init,
+)
 
 # Line-1 switch keys in common.attention, passed to every builder; base.yaml holds their defaults.
-SWITCHES = ("qk_norm", "output_gate", "qk_clip")
+SWITCHES = ("qk_norm", "output_gate", "qk_clip", "document_masking")
 # no_rope_layers is not in SWITCHES: build_attention resolves it to each layer's `rope`.
 
 
@@ -51,7 +56,15 @@ def _rope_attention(
     qk_norm,
     output_gate,
     qk_clip,
+    document_masking,
 ):
+    # LLM passes the block_mask at forward; RoPE needs room for the input it pads to flex's block size.
+    if document_masking:
+        if qk_clip is not None:
+            raise ValueError(
+                "qk_clip's max-logit path is causal-only; it can't take document_masking"
+            )
+        seq_len = -(-seq_len // FLEX_BLOCK_SIZE) * FLEX_BLOCK_SIZE
     dhead = dmodel // q_heads
     g_proj_fn = _linear_fn(dmodel, dhead * q_heads, init_scale) if output_gate else None
     return RoPEAttention(
@@ -115,7 +128,7 @@ class _PlannedAttention(nn.Module):
         self.kv_heads = kv_heads
         self.seq_len = seq_len
 
-    def forward(self, x):
+    def forward(self, x, block_mask):
         raise NotImplementedError(
             f"{type(self).__name__} is a registered interface without an "
             f"implementation yet ({self.PLANNED})."

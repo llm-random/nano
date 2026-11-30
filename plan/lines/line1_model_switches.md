@@ -2,13 +2,13 @@
 
 ## Human
 
-Line 1 adds seven model-code switches, one task at a time. Now: Task 3/7, NoPE, done.
+Line 1 adds seven model-code switches, one task at a time. Now: Task 4/7, Document masking, done.
 Every switch is off by default, and off means identical training to before.
 
 - [x] QK-norm: per-head RMSNorm on q, k before RoPE
 - [x] Output gate: sigmoid gate on attention output; extra projection, FLOPs-matched h12 run
 - [x] NoPE: skip RoPE on chosen layers; h12 (every 4th) ties baseline
-- [ ] Document masking: attend only within each document
+- [x] Document masking: attend only within each document; h12: lower loss, steps 1.6% slower
 - [ ] Indexer sparse attention (tentative): attend to top-k keys
 - [ ] Wider residual (tentative): several parallel residual streams
 - [ ] nGPT: weights and activations on the unit sphere
@@ -16,8 +16,9 @@ Every switch is off by default, and off means identical training to before.
 **Needs Janek:**
 - Run tasks 5 and 6 in parallel once 4 lands? Recommended: yes.
 - Before task 5: still wanted, and at what sequence length and k?
+- Load sequence_length + 1 tokens so the model input is 1024, not 1023? Speeds up every run ~3%, but needs a new h12 baseline.
 
-**Last change:** 2026-11-27: h12 NoPE run ties the baseline (final loss +0.002, same speed); kept as a feature, no more tests.
+**Last change:** 2026-11-30: document masking's speed fixed: steps now 1.6% slower than without it (were 15%); h12 loss result unchanged (0.006 below baseline).
 
 ## AI
 
@@ -78,7 +79,7 @@ Janek can't review everything, so most calls are yours.
 | 1 | QK-norm | done | `common.attention.qk_norm`, on (`true`) in `base.yaml` since 2026-11-17, off before. Pick: per-head RMSNorm over `dhead` (eps 1e-6) on q and k before RoPE, k on kv heads before `repeat_kv`, SDPA's default scale, because 3 of the 4 surveyed models with full QK-norm use it (Qwen3.8, MiniMax-M3.1, Gemma 4; `documents/notes/qk_norm_survey.md`). Gain `(1 + w)`, w zero-init (`ZeroCenteredRMSNorm`, as Qwen3.8 and MiniMax), so weight decay pulls it to 1, not 0. No `scale` argument. Plumbing: `SWITCHES` in `attention.py`, `SWITCHES_OFF` in `tests/test_attention_registry.py`. Configs in `configs/jm/feature/`: `tiny_local_qk_norm`, `tiny_local_line1_all`, `h12_qk_norm`. |
 | 2 | Attention output gate | done | `common.attention.output_gate`, off (`false`) in `base.yaml`. `_rope_attention` turns it into `g_proj_fn` (a `_linear_fn(dmodel → q_heads·dhead)`, or `None` when off) for `RoPEAttention`, which builds `g_proj` last, after the QK-norm gains, and multiplies the flattened attention output by `sigmoid(g_proj(x))` before `o_proj`. Matches Qwen3-Next's fused-`q_proj` gate exactly (throwaway check, max diff 0). At h12 it adds 7.08M params and 4.97% FLOPs/token, so `h12_output_gate` runs 47_630 steps instead of 50_000 (FLOPs-matched). `h12_output_gate` drops `h12_chinchilla`'s `baseline` tag. Configs in `configs/jm/feature/`: `tiny_local_output_gate`, `h12_output_gate`, and the switch in `tiny_local_line1_all`. |
 | 3 | NoPE (RoPE off switch) | done | `common.attention.no_rope_layers`, off (`null`) in `base.yaml`; same syntax as `mix.layers` (`all`, `every_2nd`, `every_4th`, index list). Not in `SWITCHES`: `build_attention` resolves it per layer (`_layer_indices`, factored out of `resolve_layer_types`) and passes `rope: bool` to every builder; `RoPEAttention(rope=False)` builds no `RoPE` module and skips the rotation; `_planned` raises naming `no_rope_layers` when `rope` is false. Tests: `SWITCHES_ON` (an on value per key) beside `SWITCHES_OFF`. No `mfu.py` change. `h12_no_rope` uses `every_4th` (layers 3, 7, 11), 50_000 steps, drops the `baseline` tag. Configs in `configs/jm/feature/`: `tiny_local_no_rope` (`every_4th`), `h12_no_rope`, and `every_4th` in `tiny_local_line1_all`. h12 result (`cfk0xvh4` vs baseline `kiu7rawb`): `final_ce` 3.1085 vs 3.1063 (+0.002, a tie), bf16 `eval/loss` both 3.1094; ahead ~0.006 at 5k–15k steps, behind ~0.002–0.003 from 30k; downstream mean 41.1 vs 41.8% (noise: the gate's lower loss also scored 40.9%); tokens/s within the baseline grid's spread. Janek, 2026-11-27: kept as a feature, no further testing. |
-| 4 | Document masking | todo | |
+| 4 | Document masking | done | `common.attention.document_masking`, off (`false`) in `base.yaml`, in `SWITCHES` (planned types raise). `LLM` takes `document_masking` (interpolated) and `eos_token_id` (`0` in `base.yaml`'s model node). When on, `LLM.document_block_mask` builds one `create_block_mask(B=batch, H=None)` per forward: causal AND equal `doc_ids` (exclusive EOS cumsum); RoPE stays global. `block_mask` goes `TransformerEncoder.forward(x, block_mask)` → `TransformerBlock.forward(x, block_mask)` → attention `Residual(x, block_mask=...)` (`Residual.forward(x, **layer_kwargs)`; the FF residual gets none) → `RoPEAttention.forward(x, block_mask)`, which calls `_flex_attention` (borrowed from `origin/ame_improve`, default scale) or, on `None`, the untouched SDPA call. Departures: `block_mask` is a required argument (no default) at every level, including `_PlannedAttention.forward`; `LLM.forward(*args, **kwargs)` became `forward(input_ids)`; token-superposition bags (3-D input) raise with the switch on. Rebased onto `7efc200c` (looped transformer, Muon): the looped encoder passes `block_mask` at all three block calls (prelude, every pass of the core, coda); `qk_clip` with `document_masking` raises at build, because QK-Clip's max-logit path calls the causal flash kernel and would drop the mask. `mfu.py`: one docstring line, count stays dense, so `h12_document_masking` keeps 50_000 steps (drops the `baseline` tag). Configs in `configs/jm/feature/`: `tiny_local_document_masking` (seq 256: 76% of its training sequences hold a boundary, 8.5% at 16), `h12_document_masking` (its run used lem's installed pixi env through an `infrastructure.script` override, since dropped now that this lock is packed), `h12_profile_document_masking` (step profile: masking off/on × input 1023/1024; `LLM.forward` wraps the mask build in a `document_block_mask` profiler range), and the switch in `tiny_local_line1_all`. Compiled path first ran in the h12 run, clean (12 blocks compiled, no recompiles). h12 result (`gv010md5` vs baseline `kiu7rawb`, on lem's installed pixi env): `final_ce` 3.1000 vs 3.1063 (−0.0063); train-loss 5k-step window means lower in every window, −0.013 at 0–5k shrinking to −0.0055 at 45–50k (NoPE's wander ±0.006 around 0); downstream mean (9 tasks, `acc_norm` where present) 40.8 vs 41.8%, plain `acc` 41.1 vs 41.0% (noise band); lambada ppl 465 vs 490. Speed: 563k vs 649k tokens/s (−13%; the baseline LR grid spans 636–654k), step 0.116 vs 0.101 s, MFU 24.3 vs 28.0%; peak memory equal (20.89 GiB, so flex ran fused); downstream eval 130 vs 70 s per eval (1.85×, eager flex unfused). Step profile (`h12_profile_document_masking`, 2026-11-29, masking off/on × input 1023/1024): of the +15 ms/step at input 1023, ~11 ms is flex's kernels (24.6 vs flash's 13.8 ms/step), which run ~1.8× slower when the length isn't a multiple of 128; at input 1024 flex costs only +1.5 ms (forward +2.0, backward −0.5, skipped blocks pay off). The other ~4 ms is building the mask once per forward: 0.7 ms of kernels, the rest GPU idle while the CPU launches its ~75 eager ops. Fixed (2026-11-29; re-profile 2026-11-30: 102.45 vs 100.8 ms/step off, +1.6%, was +15.0 ms; flex kernels 13.6 vs flash 13.8 ms/step; mask build 0.06 ms of kernels, ~0.55 ms span): with masking on, `LLM.forward` pads the input with EOS to a multiple of `FLEX_BLOCK_SIZE` (128) and cuts the padding before the head (causal, so real tokens never see it); `_rope_attention` rounds RoPE's table length up to match; `_create_block_mask` compiles `create_block_mask` on GPU (one graph, no recompile when each forward passes a new `mask_mod`, mask identical to eager). |
 | 5 | Indexer sparse attention (tentative) | todo | |
 | 6 | Wider residual stream (tentative) | todo | |
 | 7 | nGPT | todo | |
@@ -390,6 +391,29 @@ and into your report, not into the diff. Don't add new test files unless your se
 - **MFU:** see Cross-cutting issues. The count stays dense, so `h12_document_masking` keeps
   50_000 steps.
 - **Combines with tasks 1–3:** works together.
+- **As built (2026-11-27, rebased 2026-11-29):**
+  - Combines with the looped encoder (check (a) holds on a looped h4). Raises with `qk_clip`
+    (line 2); flex's `return_lse=True` could feed QK-Clip later.
+  - `block_mask` has no default anywhere on the path, so a later rewrite of `Residual` or the block
+    that forgets it fails instead of silently dropping the mask. Tests that call a layer directly
+    pass `None`.
+  - `RoPEAttention` gets no constructor argument: `_rope_attention` accepts `document_masking` and
+    drops it, because the layer only needs the mask it's handed at forward.
+  - Check (a) holds to 4e-6 in fp32. In fp64 it's 2e-6 with RoPE and 9e-15 with NoPE everywhere:
+    RoPE's sin/cos tables are built in fp32, so relative position is exact only to fp32.
+  - Check (b): eval batches are right-padded with id 0, which is EOS, so pad positions become their
+    own documents. Real tokens are unaffected (log-probs match off to 4e-6), and scores match.
+  - To watch in the h12 run: the `BlockMask` is an input to each compiled block. h12's shapes are
+    static (micro 32 × 1023; eval runs under `force_eager`), so the dynamic-shape lowering failure
+    in `_block_mask`'s docstring shouldn't trigger. A batch-size ramp would change `B` and might.
+    s=1023 also leaves a ragged last 128-block in flex, which costs speed on its own.
+  - h12 result (2026-11-29): no lowering failure. Equal FLOPs (dense count) buys 0.006 of loss;
+    equal wall time likely doesn't, since 15% more baseline steps is worth ~0.02 by the baseline's own
+    stable-phase slope (rough). The step profile splits the overhead into the ragged 1023 length
+    (~11 ms) and the uncompiled mask build (~4 ms); see the status row. Both fixed: +1.6% per step now,
+    so the 0.006 loss gain likely holds at equal wall time too (rough, by the same slope).
+  - For task 5 (flex as well): keep flex's lengths a multiple of 128 (padding in `LLM.forward`
+    covers the model input) and build masks through `_create_block_mask`, not eagerly.
 
 #### 5. Indexer sparse attention (tentative)
 

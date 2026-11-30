@@ -7,6 +7,10 @@ from typing import Callable, Optional
 import torch.nn.functional as F
 import torch.distributed as dist
 from torch.nn.attention import SDPBackend
+from torch.nn.attention.flex_attention import create_block_mask, flex_attention
+
+# flex_attention's block size; document masking pads its input to a multiple of it.
+FLEX_BLOCK_SIZE = 128
 from torch.nn.init import trunc_normal_ as trunc_normal_
 from torch.nn import (
     LayerNorm as LayerNorm,
@@ -65,9 +69,9 @@ class Residual(nn.Module):
     def set_metric_logger(self, metric_logger):
         self.metric_logger = metric_logger
 
-    def forward(self, x):
+    def forward(self, x, **layer_kwargs):
         normalized = self.norm(x)
-        out = self.layer(normalized)
+        out = self.layer(normalized, **layer_kwargs)
         if self.metric_logger is not None:
             self._accumulate_intermediate_metrics(x, out)
         return out + x
@@ -337,7 +341,7 @@ class RoPEAttention(nn.Module):
             self.max_logits.copy_(torch.maximum(self.max_logits, head_max.float()))
         return output
 
-    def forward(self, x):
+    def forward(self, x, block_mask):
         query_states = self.q_proj(x)
         key_states = self.k_proj(x)
         value_states = self.v_proj(x)
@@ -360,7 +364,10 @@ class RoPEAttention(nn.Module):
 
         k = repeat_kv(k, self.q_heads // self.kv_heads)
         v = repeat_kv(v, self.q_heads // self.kv_heads)
-        if self.qk_clip is not None and self.training:
+        if block_mask is not None:
+            # Document masking; default scale 1/sqrt(dhead), as SDPA and QK-norm use.
+            attention_output = _flex_attention(q, k, v, block_mask=block_mask)
+        elif self.qk_clip is not None and self.training:
             attention_output = self._attention_tracking_max_logits(q, k, v)
         else:
             attention_output = self.attention_mechanism(
@@ -438,8 +445,8 @@ class TransformerBlock(nn.Module):
             log_name=f"{self.log_name}/residual_feedforward",
         )
 
-    def forward(self, x):
-        x = self.attention_layer(x)
+    def forward(self, x, block_mask):
+        x = self.attention_layer(x, block_mask=block_mask)
         x = self.ff_layer(x)
         return x
 
@@ -507,9 +514,9 @@ class TransformerEncoder(nn.Module):
         core = list(self.blocks[self.core_start : self.core_end])
         return core + ([self.injection] if self.injection is not None else [])
 
-    def forward(self, x):
+    def forward(self, x, block_mask):
         for block in self.blocks[: self.core_start]:
-            x = block(x)
+            x = block(x, block_mask)
         prelude_out = x
         moe_calls = []
         for loop_pass in range(self.n_loops):
@@ -518,13 +525,13 @@ class TransformerEncoder(nn.Module):
             for block in self.blocks[self.core_start : self.core_end]:
                 if self.n_loops > 1:
                     block.set_log_pass(loop_pass)
-                x = block(x)
+                x = block(x, block_mask)
             if self.training and self._looped_moe:
                 moe_calls.append([(m.aux_loss, m.stats) for m in self._looped_moe])
         if moe_calls:
             self._merge_moe_calls(moe_calls)
         for block in self.blocks[self.core_end :]:
-            x = block(x)
+            x = block(x, block_mask)
         return x
 
     def _merge_moe_calls(self, moe_calls):
@@ -566,17 +573,48 @@ class LLM(nn.Module):
         embedding: nn.Module,
         encoder: nn.Module,
         head: nn.Module,
+        document_masking: bool,
+        eos_token_id: int,
     ):
         super().__init__()
         self.embedding = embedding
         self.encoder = encoder
         self.head = head
+        self.document_masking = document_masking
+        self.eos_token_id = eos_token_id
 
-    def forward(self, *args, **kwargs):
-        x = self.embedding(*args, **kwargs)
-        x = self.encoder(x)
+    def forward(self, input_ids):
+        seq_len = input_ids.shape[1]
+        block_mask = None
+        if self.document_masking:
+            # Flex runs ~1.8x slower on a length that isn't a whole number of blocks: pad with EOS, cut before the head.
+            pad = -seq_len % FLEX_BLOCK_SIZE
+            input_ids = F.pad(input_ids, (0, pad), value=self.eos_token_id)
+            # Named range, so a kernel profile reports the mask's cost; free without a profiler.
+            with torch.profiler.record_function("document_block_mask"):
+                block_mask = self.document_block_mask(input_ids)
+        x = self.embedding(input_ids)
+        x = self.encoder(x, block_mask)
+        if x.shape[1] != seq_len:
+            x = x[:, :seq_len]
         x = self.head(x)
         return x
+
+    def document_block_mask(self, input_ids):
+        """Causal AND same document; one BlockMask per forward, shared by every layer."""
+        if input_ids.dim() != 2:
+            raise ValueError(
+                "document_masking needs [batch, seq] input_ids, not token bags"
+            )
+        is_eos = input_ids == self.eos_token_id
+        # EOSs strictly before each position: an EOS belongs to the document it ends.
+        doc_ids = torch.cumsum(is_eos, dim=1) - is_eos.long()
+
+        def mask_mod(b, h, q_idx, kv_idx):
+            return (kv_idx <= q_idx) & (doc_ids[b, q_idx] == doc_ids[b, kv_idx])
+
+        batch, seq_len = input_ids.shape
+        return _create_block_mask(mask_mod, batch, seq_len, input_ids.device)
 
 
 def attention_mechanism(
@@ -596,6 +634,35 @@ def attention_mechanism(
             attn_mask=None,
             is_causal=causal,
         )
+
+
+_COMPILED_FLEX = None
+
+
+def _flex_attention(q, k, v, **kwargs):
+    """flex_attention, compiled; bare, it materializes every score (origin/ame_improve)."""
+    # A compiled block lowers flex in its own graph; CPU can't compile flex with grads.
+    if torch.compiler.is_compiling() or not q.is_cuda:
+        return flex_attention(q, k, v, **kwargs)
+    global _COMPILED_FLEX
+    if _COMPILED_FLEX is None:
+        # dynamic=False: seq_len is fixed per run.
+        _COMPILED_FLEX = torch.compile(flex_attention, dynamic=False)
+    return _COMPILED_FLEX(q, k, v, **kwargs)
+
+
+_COMPILED_BLOCK_MASK = None
+
+
+def _create_block_mask(mask_mod, batch, seq_len, device):
+    """create_block_mask, compiled on GPU: eager it costs ~4 ms/step at h12, mostly kernel launches."""
+    kwargs = dict(B=batch, H=None, Q_LEN=seq_len, KV_LEN=seq_len, device=device)
+    if torch.compiler.is_compiling() or device.type != "cuda":
+        return create_block_mask(mask_mod, **kwargs)
+    global _COMPILED_BLOCK_MASK
+    if _COMPILED_BLOCK_MASK is None:
+        _COMPILED_BLOCK_MASK = torch.compile(create_block_mask, dynamic=False)
+    return _COMPILED_BLOCK_MASK(mask_mod, **kwargs)
 
 
 class AttentionMechanism(nn.Module):

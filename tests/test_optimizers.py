@@ -466,6 +466,7 @@ def _attention(qk_clip, qk_norm=False):
         "output_gate": False,
         "no_rope_layers": None,
         "qk_clip": qk_clip,
+        "document_masking": False,
     }
     return build_attention(
         0, attention=attention, n_blocks=1, dmodel=64, q_heads=4, kv_heads=2, seq_len=16
@@ -475,7 +476,7 @@ def _attention(qk_clip, qk_norm=False):
 def test_qk_clip_tracks_each_heads_max_causal_logit():
     layer = _attention(qk_clip=100.0)
     x = torch.randn(2, 16, 64)
-    layer(x)
+    layer(x, None)
     q = layer.rope(layer.q_proj(x).view(2, 16, 4, 16).transpose(1, 2))
     k = layer.rope(layer.k_proj(x).view(2, 16, 2, 16).transpose(1, 2))
     logits = q @ k.repeat_interleave(2, dim=1).transpose(-2, -1) / 4
@@ -483,21 +484,21 @@ def test_qk_clip_tracks_each_heads_max_causal_logit():
     expected = logits[..., causal].amax(dim=(0, 2))
     torch.testing.assert_close(layer.max_logits, expected)
     layer.eval()
-    layer(3 * x)
+    layer(3 * x, None)
     torch.testing.assert_close(layer.max_logits, expected)
 
 
 def test_qk_clip_caps_every_heads_max_logit_at_the_threshold():
     layer = _attention(qk_clip=100.0)
     x = torch.randn(2, 16, 64)
-    layer(x)
+    layer(x, None)
     before = layer.max_logits.clone()
     # Between heads 0 and 1, which share a kv head: one is clipped, its partner not.
     layer.qk_clip = before[:2].mean().item()
     assert before[:2].min() < layer.qk_clip < before[:2].max()
     assert qk_clip_([layer]) == before.max()
     assert (layer.max_logits == float("-inf")).all()
-    layer(x)
+    layer(x, None)
     torch.testing.assert_close(layer.max_logits, before.clamp(max=layer.qk_clip))
 
 
