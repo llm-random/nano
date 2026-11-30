@@ -10,7 +10,9 @@ where it departs from the plan: [As built](#as-built-on-ame_gate). Branch `ame_g
 2026-11-28 with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a
 blow-up. Stage 2 waits for Maciej's choice. The same nine arms at h16, on 4 GPUs each,
 finished on 2026-11-29: `Aelem_sig` wins again (−0.035), `AelemB_sig` wins too (−0.027), and
-SiLU on B blew up again. The five runs that blew up rerun at LR 2⁻⁹ (submitted 2026-11-30).
+SiLU on B blew up again. The five runs that blew up rerun at LR 2⁻⁹ (submitted 2026-11-30):
+the three at h12 finished without blowing up, and none beats the control; the two at h16
+are queued.
 
 Two gates in the style of the feed-forward's SwiGLU gate, `φ(W_g h) ⊙ (…)`, put on AME's
 attention. Each works alone, and both together are a valid config:
@@ -600,7 +602,7 @@ five ties and three losses ([results](#stage-1-the-screen-9-runs)). The
 [h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28), 9 runs on 4 GPUs each,
 finished on 2026-11-29: `Aelem_sig` won again. The five runs that blew up rerun
 [at LR 2⁻⁹](#the-blow-ups-rerun-one-lr-step-lower-5-runs-maciej-2026-11-30), submitted on
-2026-11-30.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
+2026-11-30. The three at h12 finished without blowing up, and none beats the control.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
 Maciej's choice after Stage 1.
 
 **The question.** At matched active parameters, does a gate beat the ungated AME h12, which
@@ -1014,6 +1016,67 @@ schedule.
     than 0.1 above the median of the previous 10 steps), which the spike rule misses.
 - **Not rerun:** the three runs of these arms that trained cleanly at 2⁻⁸ (`Ahead_sig` and
   `Ahead_silu` at h16, `AelemB_silu` at h12).
+- **Ran:** the three h12 runs started between 01:06 and 01:59 and took about 4.0 h each; the
+  last finished at 05:59. At 06:05 the two h16
+  runs were still queued: a higher-priority 4-GPU job of another user takes the next free GPUs,
+  and after it h100a has at most 3 GPUs we could get, preemption included.
+
+**h12 results (2026-11-30): no blow-ups, no wins.** The three h12 runs finished at their last
+step with `final_ce` in W&B. The numbers are computed as in Stage 1, plus the gap to each arm's
+own 2⁻⁸ run.
+
+| Arm | W&B | `final_ce` | Last-500 gap to `control` | To its own 2⁻⁸ run | s/step | Verdict |
+|---|---|---:|---:|---:|---:|---|
+| `control`, 2⁻⁸ | `pl7uweqs` | 3.1465 | | | 3.483 | |
+| `Ahead_sig` | `4tapp9cq` | 3.1680 | +0.0184 | −0.0592 | 3.588 (+3.0%) | tie, so a loss by the time rule |
+| `Ahead_silu` | `wocvbgad` | 3.1846 | +0.0386 | −0.0102 | 3.560 (+2.2%) | loss |
+| `B_silu` | `fer8n66g` | 3.2197 | +0.0734 | −0.0003 | 3.523 (+1.2%) | loss |
+
+- **The lower LR removed every blow-up.** None of the three runs had an early rise (steps
+  12–100) or a spike after step 100. At 2⁻⁸ they had 62, 5 and 0 spikes plus the blow-ups.
+  Peak memory is 73.0 GiB for each (+3.5%), as at 2⁻⁸.
+- **No arm beats AME at its tuned LR.** `Ahead_sig` lost 0.059 to its blow-up. Without it, the
+  arm ties, but on the losing side, and its gap still grows at the end: +0.010, +0.015 and
+  +0.018 over the last three windows.
+- **The SiLU arms lose without blowing up.** `B_silu` ends where its blown-up run ended
+  (−0.0003). `Ahead_silu` ends 0.010 better, inside the band. The blow-ups are not what
+  costs SiLU.
+- **All three start fast,** 0.55–0.62 ahead of the 2⁻⁸ control over steps 20–60. The lead is
+  gone by step 604 (`B_silu`), 1253 (`Ahead_silu`) and 1935 (`Ahead_sig`). At 2⁻⁸ only the
+  SiLU arms started fast, so the lower LR explains part of it. No 2⁻⁹ control was run.
+- **Stage 2's recommendation stands.** Headwise A still only ties at best, and SiLU on B loses
+  with or without a blow-up.
+
+The gap to `control` by window of steps:
+
+| Arm | 0–100 | 100–250 | 250–500 | 500–1000 | 1000–1500 | 1500–2000 | 2000–2500 | 2500–3000 | 3000–3315 | last 500 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Ahead_sig` | −0.381 | −0.245 | −0.119 | −0.041 | −0.013 | −0.002 | +0.004 | +0.010 | +0.015 | +0.018 |
+| `Ahead_silu` | −0.451 | −0.311 | −0.133 | −0.041 | −0.002 | +0.013 | +0.022 | +0.030 | +0.036 | +0.039 |
+| `B_silu` | −0.397 | −0.202 | −0.065 | +0.013 | +0.042 | +0.053 | +0.060 | +0.066 | +0.070 | +0.073 |
+
+The gap to the arm's own 2⁻⁸ run, the same windows:
+
+| Arm | 0–100 | 100–250 | 250–500 | 500–1000 | 1000–1500 | 1500–2000 | 2000–2500 | 2500–3000 | 3000–3315 | last 500 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Ahead_sig` | −0.317 | −0.184 | −0.499 | −0.455 | −0.174 | −0.119 | −0.091 | −0.074 | −0.065 | −0.059 |
+| `Ahead_silu` | −0.445 | −0.861 | −0.418 | −0.182 | −0.092 | −0.056 | −0.037 | −0.024 | −0.016 | −0.010 |
+| `B_silu` | −0.230 | −0.379 | −0.212 | −0.102 | −0.053 | −0.033 | −0.020 | −0.010 | −0.004 | −0.000 |
+
+**Readouts at the last eval**, 2⁻⁸ → 2⁻⁹, as in Stage 1's table (`control`: entropy 0.534,
+sink mass 0.181):
+
+| Arm | Attention entropy (norm.) | Sink mass | A mean | A below 0.05 | A below 0 | A `head_mean_min` | B mean | B below 0.05 | B below 0 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Ahead_sig` | 0.510 → 0.515 | 0.176 → 0.122 | 0.467 → 0.430 | 0.016 → 0.037 | | 0.067 → 0.170 | | | |
+| `Ahead_silu` | 0.546 → 0.544 | 0.134 → 0.130 | 0.591 → 0.850 | 0.469 → 0.372 | 0.440 → 0.343 | −0.246 → −0.068 | | | |
+| `B_silu` | 0.528 → 0.518 | 0.164 → 0.191 | | | | | 0.791 → 1.050 | 0.327 → 0.329 | 0.293 → 0.303 |
+
+- **Trained cleanly, headwise sigmoid takes over part of the sink's job too:** sink mass 0.122,
+  inside elementwise A's 0.11–0.13. Stage 1's 0.18 for headwise sigmoid came from its blown-up
+  run. The loss still does not improve.
+- **SiLU's B rescales even more at 2⁻⁹:** a mean of 1.05, against 0.79 at 2⁻⁸. The sink keeps
+  its share, 0.19.
 
 ### Stage 2: follow-ups, chosen by Maciej after Stage 1
 
