@@ -1,8 +1,8 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-30 03:50 CET):** eight of the ten are done; h12 and h16 are complete.
+**Status (2026-11-30 06:45 CET):** eight of the ten are done; h12 and h16 are complete.
 **LEM's Lustre has been slow to read since about 11-29 evening** (Log, 11-30 03:20), which
-puts `ame_h20` at risk of its 3-day limit and keeps the rerun from starting.
+puts `ame_h20` at risk of its 3-day limit and holds up the rerun's start.
 - AME trails dense at every size so far ([below](#ame-against-dense)): +0.070 at h12,
   +0.032 at h16 (+0.033 on 4 GPUs) and +0.047 at h20 (4 GPUs); at h16 and h20 the gap
   narrows through training.
@@ -10,11 +10,13 @@ puts `ame_h20` at risk of its 3-day limit and keeps the rerun from starting.
   ([below](#1-gpu-against-4-gpus)).
 - **`dense_h20` (1 GPU) blew up at step 153**, the first step at the peak LR; at step 3500 it
   was still 0.036 behind its twin (Log, 11:22).
-- Still running, slowed by Lustre: `dense_h20` at step 14356 of 15259, ending about 20:35
-  today at the last hour's rate (limit 12-01 00:04); `ame_h20` at step 13435, which at that
-  rate would end about 12-01 12:00, 12 h past its limit (12-01 00:01).
+- Still running, slowed by Lustre: `dense_h20` at step 14555 of 15259, ending between about
+  13:00 and 18:00 today (limit 12-01 00:04); `ame_h20` at step 13585, which makes its limit
+  (12-01 00:01) only at 37 s/step or less on average; it ran 28 s/step over its last 20 steps
+  and 70 s over its last 100.
 - **Rerun of dense h20 on 4 GPUs** (Maciej, 2026-11-30): job 6469038, the same job as
-  `dense_h20_4gpu`. It holds a node since 02:56 but is still loading PyTorch (Log).
+  `dense_h20_4gpu`, W&B `8b4qlmnr`. It holds a node since 02:56; loading PyTorch took until
+  06:07, and at 06:41 it was still building the data index, which took the twin 4 min (Log).
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -42,7 +44,7 @@ sooner, and comparing each pair shows what the GPU count changes
 | `dense_h16_4gpu` | v3 | 2⁻⁹ | 8B (7630) | 4 GPUs × 16 × 8 | 8 h | ~3.3 h, ~1.5 s/step | 6449480 | `euohd18e` | COMPLETED 11-28 03:32, 3.43 h | 2.8428 |
 | `ame_h20_4gpu` | v4 | 2⁻⁸, banks 4× | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~14 h, 3.1 s/step | 6449481 | `vmoh0pel` | COMPLETED 11-28 13:48, 13.71 h | 2.6934 |
 | `dense_h20_4gpu` | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11 h, 2.52 s/step | 6449482 | `epkgui9l` | COMPLETED 11-28 11:22, 11.28 h | 2.6406 |
-| `dense_h20_4gpu`, rerun | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11.3 h, 2.56 s/step | 6469038 | | PENDING since 11-30 00:59 | |
+| `dense_h20_4gpu`, rerun | v3 | 2⁻⁹ | 16B (15259) | 4 GPUs × 16 × 8 | 24 h | ~11.3 h, 2.56 s/step | 6469038 | `8b4qlmnr` | RUNNING since 11-30 02:56; not training yet at 06:41 (Log) | |
 
 The first six use one H100 each. The `_4gpu` twins use one whole node each (4 H100), with
 FSDP2 and bf16 from its mixed precision; AME's banks are column-sharded over the four GPUs.
@@ -419,3 +421,19 @@ numerics:
     it.
   - The rerun keeps its node. Once reads recover it starts by itself, and it needs about
     11 h of its 24 h limit (until 12-01 02:56).
+- **2026-11-30, 06:40. The rerun is past PyTorch but not yet training.**
+  - Its ranks finished importing at about 06:07, 3 h 11 min after the job started (the twin
+    took under a minute), then created W&B run `8b4qlmnr` and the model. Since 06:12 they
+    build the data index (the `holdout` lines): the twin took 4 min from that point to step
+    0, and the rerun had been at it 29 min. Its ranks read 80–150 KB/s each, so it is slow,
+    not hung.
+  - Once it trains it will probably stall as well: the stalls come from reading data, and it
+    reads as much per step as the 1-GPU runs, in a quarter of the compute time. It finishes
+    inside its limit (12-01 02:56) only if reads recover by about 15:00 today.
+  - `dense_h20` at step 14555 (704 left): 31 s/step over its last 20 steps, 40 over 100 and
+    57 over 400, so it ends between about 13:00 and 18:00, inside its limit.
+  - `ame_h20` at step 13585 (1674 left): 28, 70 and 54 s/step over its last 20, 100 and 400
+    steps. With 17.3 h left it needs 37 s/step or less on average; at 54 s/step it would end
+    about 12-01 07:50, 8 h past its limit.
+  - The grant has used 31,413 of its 100,000 GPU-h (31.4%); the stuck rerun bills 4 GPU-h an
+    hour. Files: 938,135 (soft limit 900,096, grace until 12-02 20:43).
