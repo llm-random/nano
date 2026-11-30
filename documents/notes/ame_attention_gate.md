@@ -10,7 +10,7 @@ where it departs from the plan: [As built](#as-built-on-ame_gate). Branch `ame_g
 2026-11-28 with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a
 blow-up. Stage 2 waits for Maciej's choice. The same nine arms at h16, on 4 GPUs each,
 finished on 2026-11-29: `Aelem_sig` wins again (−0.035), `AelemB_sig` wins too (−0.027), and
-SiLU on B blew up again.
+SiLU on B blew up again. The five runs that blew up rerun at LR 2⁻⁹ (submitted 2026-11-30).
 
 Two gates in the style of the feed-forward's SwiGLU gate, `φ(W_g h) ⊙ (…)`, put on AME's
 attention. Each works alone, and both together are a valid config:
@@ -598,7 +598,9 @@ Scheduled as Stage 0 of [Experiments at h12](#experiments-at-h12).
 **Status: Stage 0 passed. Stage 1 finished at 05:48 on 2026-11-28: one win (`Aelem_sig`),
 five ties and three losses ([results](#stage-1-the-screen-9-runs)). The
 [h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28), 9 runs on 4 GPUs each,
-finished on 2026-11-29: `Aelem_sig` won again.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
+finished on 2026-11-29: `Aelem_sig` won again. The five runs that blew up rerun
+[at LR 2⁻⁹](#the-blow-ups-rerun-one-lr-step-lower-5-runs-maciej-2026-11-30), submitted on
+2026-11-30.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
 Maciej's choice after Stage 1.
 
 **The question.** At matched active parameters, does a gate beat the ungated AME h12, which
@@ -977,6 +979,41 @@ is no attention entropy or sink mass.
 - **Sigmoid A is sparser at h16:** a mean of 0.23–0.24, with 22% of values below 0.05, against
   0.34–0.35 and 13–14% at h12.
 - Sigmoid B is again not sparse: a mean of 0.42–0.61, with 1–2% below 0.05.
+
+### The blow-ups rerun one LR step lower: 5 runs (Maciej, 2026-11-30)
+
+Asked by Maciej on 2026-11-30: every run that blew up at LR 2⁻⁸, at either size, reruns one
+LR step lower. Nothing else changes: same cluster and GPUs, same seed, data order, steps and
+schedule.
+
+| Job | Run | Gap at 2⁻⁸ | Blow-up at 2⁻⁸ | GPUs |
+|---|---|---:|---|---:|
+| 48574 | `gate_h12_Ahead_sig_lr9` | +0.0776 | steps 442–650 | 1 |
+| 48576 | `gate_h12_Ahead_silu_lr9` | +0.0488 | steps 72–92 | 1 |
+| 48577 | `gate_h12_B_silu_lr9` | +0.0737 | steps 68–85 | 1 |
+| 48573 | `gate_h16_B_silu_lr9` | +0.0578 | steps 62–79 | 4 |
+| 48575 | `gate_h16_AelemB_silu_lr9` | +0.0544 | steps 72–87 | 4 |
+
+- **Configs:** `configs/ame_gate/<size>_<arm>_lr9.yaml` (`757b04f6` on `ame_gate`), copies of
+  the screen's files.
+  - Composed, each differs from its standard recipe as the screen's file does, plus
+    `trainer.learning_rate` 8 → 9.
+  - The banks stay at 4× the LR, so at 2⁻⁷.
+  - The final checkpoints go to `<arm>_lr9`, so the 2⁻⁸ ones stay.
+- **Submitted** on 2026-11-30 at 01:04: jobs 48573–48577, from the cemetery branches
+  `gate_<size>_<arm>_lr9_2026-11-30_01-0*`. 4-GPU and 1-GPU runs alternate in the queue, so
+  that together they fill the five GPUs our QOS can preempt (lukaskoz's). The other three
+  GPUs on h100a (m1kush's and pzal's jobs) cannot be preempted.
+- **Cost:** about 44 GPU-h (3 × 4 at h12, 2 × 16 at h16), from 962 left. On five GPUs, about
+  12 h for all five.
+- **Judging:** two comparisons per run.
+  - Against the screen's 2⁻⁸ control of its size (`pl7uweqs` at h12, `yp9nytah` at h16),
+    each size's tuned baseline: a win means beating AME at its best LR.
+  - Against the arm's own 2⁻⁸ run: whether the blow-up is gone.
+  - Blow-ups before step 100 are found by the early-rise check (steps 12–100, a loss more
+    than 0.1 above the median of the previous 10 steps), which the spike rule misses.
+- **Not rerun:** the three runs of these arms that trained cleanly at 2⁻⁸ (`Ahead_sig` and
+  `Ahead_silu` at h16, `AelemB_silu` at h12).
 
 ### Stage 2: follow-ups, chosen by Maciej after Stage 1
 
