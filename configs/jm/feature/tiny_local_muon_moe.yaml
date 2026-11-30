@@ -1,0 +1,10 @@
+# tiny_local_moe with Muon on the hidden matrices, experts and router included. Run: pixi run python main.py --config-path configs/jm/feature --config-name tiny_local_muon_moe
+defaults:
+  - ../../tiny_local@_global_
+  - ../../_ff_layer@model.encoder.block_fn.ff_layer_fn: moe
+  - override ../../_trainer/_optimizer@optimizer: muon
+  - _self_
+
+infrastructure:
+  metric_logger:
+    type: stdout

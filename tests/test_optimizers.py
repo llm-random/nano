@@ -263,9 +263,11 @@ def test_adamw_simplep_scales_only_the_hidden_and_head_lr(h, m):
     ]
 
 
+MOE = ["+_ff_layer@model.encoder.block_fn.ff_layer_fn=moe"]
+
+
 def test_adamw_simplep_trains_every_moe_expert_and_the_router_as_hidden():
-    moe = ["+_ff_layer@model.encoder.block_fn.ff_layer_fn=moe"]
-    model, optimizer, _ = _build("adamw_simplep", overrides=_width(8) + moe)
+    model, optimizer, _ = _build("adamw_simplep", overrides=_width(8) + MOE)
     hidden = next(g for g in optimizer.param_groups if g["role"] == "hidden")
     in_hidden = {id(p) for p in hidden["params"]}
     moe_params = [
@@ -318,12 +320,8 @@ def test_muon_puts_the_hidden_group_in_muon_and_the_rest_in_adamw():
     ]
 
 
-@pytest.mark.xfail(
-    strict=True, reason="dropless MoE experts are 3D/4D; Muon takes 2D only (follow-up)"
-)
 def test_muon_trains_every_moe_expert_and_the_router():
-    moe = ["+_ff_layer@model.encoder.block_fn.ff_layer_fn=moe"]
-    model, optimizer, _ = _build("muon", overrides=_width(4) + moe)
+    model, optimizer, _ = _build("muon", overrides=_width(4) + MOE)
     muon = {id(p) for g in optimizer.param_groups if g["use_muon"] for p in g["params"]}
     moe_params = [
         p for m in model.modules() if isinstance(m, MoE) for p in m.parameters()
@@ -373,6 +371,43 @@ def test_muon_update_is_orthogonal_at_adamw_rms():
     assert 0.15 * lr < update.square().mean().sqrt() < 0.22 * lr
 
 
+def _muon(params):
+    return MuonWithAdamW(
+        [{"params": params, "use_muon": True}],
+        lr=0.01,
+        weight_decay=0.1,
+        momentum=0.95,
+        ns_steps=5,
+        fused=False,
+    )
+
+
+def _matrices(stacks):
+    return [m for s in stacks for m in s.detach().flatten(0, -3)]
+
+
+def test_muon_steps_a_stack_as_its_separate_matrices():
+    # As the MoE stores experts: gate_up (E, 2, dff, d), tall; post_act (E, d, dff), wide.
+    # E tops dff and d, so a scale read off the wrong dims shows.
+    torch.manual_seed(0)
+    stacks = [
+        torch.nn.Parameter(torch.randn(9, 2, 6, 4)),
+        torch.nn.Parameter(torch.randn(9, 4, 6)),
+    ]
+    matrices = [torch.nn.Parameter(m.clone()) for m in _matrices(stacks)]
+    optimizers = (_muon(stacks), _muon(matrices))
+    for _ in range(3):
+        for s in stacks:
+            s.grad = torch.randn(s.shape)
+        grads = [g for s in stacks for g in s.grad.flatten(0, -3)]
+        for m, grad in zip(matrices, grads, strict=True):
+            m.grad = grad.clone()
+        for optimizer in optimizers:
+            optimizer.step()
+    for got, expected in zip(_matrices(stacks), matrices, strict=True):
+        torch.testing.assert_close(got, expected.detach(), rtol=0, atol=0)
+
+
 def test_muon_checkpoint_resumes(tmp_path):
     _check_resume(str(tmp_path), sharded=False, option="muon")
 
@@ -396,19 +431,25 @@ def _assert_same(sharded, reference):
         torch.testing.assert_close(p.full_tensor(), q, rtol=0, atol=0)
 
 
-def _two_rank_muon(rank, port, folder):
+def _two_rank_muon(rank, port, folder, overrides):
     os.environ.update(MASTER_ADDR="localhost", MASTER_PORT=str(port), RANK=str(rank))
     dist.init_process_group("gloo", rank=rank, world_size=2)
     try:
         mesh = init_device_mesh("cpu", (2,))
-        cfg = _cfg("muon")
+        cfg = _cfg("muon", overrides)
 
         def build(seed):
-            """h4 with an odd-row matrix and a 1-row one: shards of 2 and 1, 1 and 0 rows."""
+            """h4 with an odd-row matrix and a 1-row one: shards of 2 and 1, 1 and 0 rows.
+
+            Also 1-expert stacks shaped like the MoE's: shards of 1 and 0 experts.
+            """
             torch.manual_seed(seed)
             model = instantiate(cfg.model, _convert_="all")
             model.odd = torch.nn.Sequential(
                 torch.nn.Linear(4, 3, bias=False), torch.nn.Linear(3, 1, bias=False)
+            )
+            model.odd_experts = torch.nn.ParameterList(
+                [torch.randn(1, 2, 3, 4), torch.randn(1, 4, 3)]
             )
             return model
 
@@ -456,8 +497,13 @@ def _two_rank_muon(rank, port, folder):
         dist.destroy_process_group()
 
 
-def test_muon_sharded_step_equals_unsharded_on_two_ranks(tmp_path):
-    mp.spawn(_two_rank_muon, args=(free_port(), str(tmp_path)), nprocs=2)
+# 3 experts: shards of 2 and 1 experts.
+MOE_3 = [*MOE, "model.encoder.block_fn.ff_layer_fn.num_experts=3"]
+
+
+@pytest.mark.parametrize("overrides", [[], MOE_3], ids=["dense", "moe"])
+def test_muon_sharded_step_equals_unsharded_on_two_ranks(tmp_path, overrides):
+    mp.spawn(_two_rank_muon, args=(free_port(), str(tmp_path), overrides), nprocs=2)
 
 
 def _attention(qk_clip, qk_norm=False):
