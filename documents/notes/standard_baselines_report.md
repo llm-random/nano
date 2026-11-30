@@ -1,6 +1,8 @@
 # Standard baselines: AME v4 and dense v3 at h12, h16 and h20
 
-**Status (2026-11-30 01:05 CET):** eight of the ten are done; h12 and h16 are complete.
+**Status (2026-11-30 03:50 CET):** eight of the ten are done; h12 and h16 are complete.
+**LEM's Lustre has been slow to read since about 11-29 evening** (Log, 11-30 03:20), which
+puts `ame_h20` at risk of its 3-day limit and keeps the rerun from starting.
 - AME trails dense at every size so far ([below](#ame-against-dense)): +0.070 at h12,
   +0.032 at h16 (+0.033 on 4 GPUs) and +0.047 at h20 (4 GPUs); at h16 and h20 the gap
   narrows through training.
@@ -8,9 +10,11 @@
   ([below](#1-gpu-against-4-gpus)).
 - **`dense_h20` (1 GPU) blew up at step 153**, the first step at the peak LR; at step 3500 it
   was still 0.036 behind its twin (Log, 11:22).
-- Still running: `dense_h20`, ending about 2026-11-30 02:15, and `ame_h20`, about 07:00.
-- **Rerun of dense h20 on 4 GPUs** (Maciej, 2026-11-30): job 6469038, queued 00:59, the
-  same job as `dense_h20_4gpu` (Log).
+- Still running, slowed by Lustre: `dense_h20` at step 14356 of 15259, ending about 20:35
+  today at the last hour's rate (limit 12-01 00:04); `ame_h20` at step 13435, which at that
+  rate would end about 12-01 12:00, 12 h past its limit (12-01 00:01).
+- **Rerun of dense h20 on 4 GPUs** (Maciej, 2026-11-30): job 6469038, the same job as
+  `dense_h20_4gpu`. It holds a node since 02:56 but is still loading PyTorch (Log).
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as
@@ -391,3 +395,27 @@ numerics:
     AME − dense gap at h20 (paired against `vmoh0pel`).
   - **The start check adds one test:** whether its losses equal `epkgui9l`'s step for step.
     If they do, 4-GPU runs are deterministic, and the rerun can only repeat `epkgui9l`.
+- **2026-11-30, 03:20–03:50. LEM's Lustre reads slowly; the rerun is stuck loading
+  PyTorch.**
+  - The rerun started at 02:56 on r16-16 and has not reached training. `torchrun` waits in
+    `cl_sync_io_wait`, a Lustre read: 74 MB read in 34 min, 128 KB in the last 30 s, no GPU
+    memory used, nothing in the log after the pixi line.
+  - File lookups are fast, but reads are not. On the login node, `import torch` from the same
+    pixi env did not finish in 60 s, and whole-file reads of `libtorch_cuda.so`, NCCL,
+    cuBLAS-Lt and cuDNN did not finish in 90 s. Reading 1 MB from each of the eight OST
+    objects of `libnccl.so.2` took 2.5 s on OST0000 and 2.2 s on OST0002, and 5–40 ms on
+    the other six. The OSTs are 59–65% full, the MDT 95%. The env is unchanged since
+    2026-04-25.
+  - The two 1-GPU h20 runs stall in data loading. Their median step is unchanged (11.4 and
+    12.5 s), but some steps now wait up to 525 s. Their mean over 1000 steps rose from about
+    11.7 and 12.8 s to 45 and 35 s from about step 13000 (11-29 evening), and to 68 and 64 s
+    over the last hour.
+  - At the last hour's rate `dense_h20` (902 steps left) ends about 20:35, inside its limit
+    (12-01 00:04). `ame_h20` (1823 steps left) would end about 12-01 12:00, 12 h past its
+    limit (12-01 00:01). It makes it only if reads recover to normal by about 21:00 tonight.
+    A run killed at the limit logs no `final_ce` and keeps nothing, since only the final
+    checkpoint is saved, and the code saves nothing on Slurm's signal.
+  - The limit is the partition's maximum (`MaxTime=3-00:00:00`); only the admins can extend
+    it.
+  - The rerun keeps its node. Once reads recover it starts by itself, and it needs about
+    11 h of its 24 h limit (until 12-01 02:56).
