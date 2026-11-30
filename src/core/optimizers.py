@@ -135,6 +135,9 @@ class MuonWithAdamW(torch.optim.AdamW):
     AdamW's update RMS, so Muon groups take AdamW's LR and decoupled weight decay.
     Under FSDP2 each rank orthogonalizes its share of the matrices: every rank's rows go to
     the owner, which sends each rank its rows of the result.
+    A parameter with more than 2 dims is a stack of matrices over its leading dims (MoE
+    experts, gate and up apart). FSDP2 shards it on dim 0, so each rank already holds whole
+    matrices and orthogonalizes its own, with no exchange.
     """
 
     def __init__(self, params, lr, weight_decay, momentum, ns_steps, fused):
@@ -149,8 +152,8 @@ class MuonWithAdamW(torch.optim.AdamW):
             param_group.setdefault(key, value)
         if param_group["use_muon"]:
             for p in param_group["params"]:
-                if p.ndim != 2:
-                    raise ValueError(f"Muon takes 2D matrices, got {tuple(p.shape)}")
+                if p.ndim < 2:
+                    raise ValueError(f"Muon takes matrices, got {tuple(p.shape)}")
                 if isinstance(p, DTensor) and p.placements != (Shard(0),):
                     raise ValueError(f"Muon takes FSDP2's Shard(0), got {p.placements}")
         super().add_param_group(param_group)
@@ -223,9 +226,12 @@ class MuonWithAdamW(torch.optim.AdamW):
             torch._foreach_mul_(weights, 1 - lr * group["weight_decay"])
         # Newton-Schulz in bf16 on GPU; CPU bf16 matmuls are ~40x slower than fp32.
         dtype = torch.bfloat16 if grads[0].is_cuda else torch.float32
-        by_shape = defaultdict(list)
+        by_shape, by_matrix_shape = defaultdict(list), defaultdict(list)
         for i, p in enumerate(params):
-            by_shape[p.shape].append(i)
+            if p.ndim == 2:
+                by_shape[p.shape].append(i)
+            else:
+                by_matrix_shape[p.shape[-2:]].append(i)
         shapes = [(params[indices[0]], indices) for indices in by_shape.values()]
         # All sends first, so later shapes' transfers overlap earlier shapes' Newton-Schulz.
         with record_function("muon:to_owners"):
@@ -233,6 +239,15 @@ class MuonWithAdamW(torch.optim.AdamW):
                 _to_owners(torch.stack([updates[i] for i in indices]).to(dtype), p)
                 for p, indices in shapes
             ]
+        for matrix_shape, indices in by_matrix_shape.items():
+            self._local_stack_step(
+                [weights[i] for i in indices],
+                [updates[i] for i in indices],
+                matrix_shape,
+                dtype,
+                lr,
+                group["ns_steps"],
+            )
         returned = []
         for (p, _), (received, work) in zip(shapes, sent):
             with record_function("muon:newton_schulz"):
@@ -251,6 +266,20 @@ class MuonWithAdamW(torch.optim.AdamW):
                     list(own.to(weights[indices[0]].dtype).unbind(0)),
                     alpha=-lr * 0.2 * max(p.shape) ** 0.5,
                 )
+
+    @staticmethod
+    def _local_stack_step(weights, updates, matrix_shape, dtype, lr, ns_steps):
+        """Muon on this rank's stacks of whole matrices: one Newton-Schulz, no exchange."""
+        with record_function("muon:newton_schulz"):
+            stacks = [u.flatten(0, -3) for u in updates]
+            orthogonal = newton_schulz(torch.cat(stacks).to(dtype), ns_steps)
+        with record_function("muon:update"):
+            pieces = orthogonal.to(weights[0].dtype).split([s.shape[0] for s in stacks])
+            torch._foreach_add_(
+                weights,
+                [piece.reshape(w.shape) for piece, w in zip(pieces, weights)],
+                alpha=-lr * 0.2 * max(matrix_shape) ** 0.5,
+            )
 
 
 @torch.no_grad()
