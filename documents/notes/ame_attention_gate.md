@@ -3,7 +3,9 @@
 **Status: finished. The gate tests ran from 2026-11-27 to 2026-11-30. On 2026-12-01 Maciej
 chose `Aelem_sig`, the read gate A elementwise under sigmoid, as the winner: it becomes the new
 standard AME baseline, to be implemented on `ame_main` (not done yet). Stage 2 was not run.**
-The decision and every run with its result: [Outcome](#outcome-maciej-2026-12-01).
+The decision and every run with its result: [Outcome](#outcome-maciej-2026-12-01). The same
+gate on the dense model, with a matched `dff`, is built and CPU-tested on `ame_gate` since
+2026-12-01, not run: [the dense gate](#the-same-gate-on-the-dense-model-maciej-2026-12-01).
 
 Implemented on `ame_gate` at `7d9af3f3` (2026-11-27), CPU- and GPU-tested. CPU gate: 672
 passed, 0 skipped, 0 failed (baseline: 580 passed, 0 skipped, 0 failed). Slow CPU tests: 9
@@ -47,7 +49,9 @@ implemented on `ame_main`. No other gate was chosen. Stage 2 was not run.
   - Headwise A blew up under both activations at h12 and only ties at h16.
   - At LR 2⁻⁹ no run blows up, and none wins.
 - **Not tested:** a second seed, a higher LR (2⁻⁷: Qwen trained gated models where the ungated
-  one diverged), h20, and the gates on the dense model.
+  one diverged), h20, and the gates on the dense model. The dense gate is built and
+  CPU-tested since 2026-12-01, with matched configs; it has not run
+  ([below](#the-same-gate-on-the-dense-model-maciej-2026-12-01)).
 - **Cost:** about 225 GPU-h on entropy's H100s: 36 for the h12 screen, 145 for the h16 screen
   and 44 for the 2⁻⁹ reruns.
 - **Next, on `ame_main`:**
@@ -523,6 +527,92 @@ The new tests:
 - A `configs/standard/` config has to be composed from its own directory, as
   `--config-path configs/standard` does. Composed as `standard/<name>` from `configs/`, Hydra
   nests the whole config under a `standard` key.
+
+## The same gate on the dense model (Maciej, 2026-12-01)
+
+**Status: built on `ame_gate` at `d5551aec`, CPU-tested; nothing has run on a GPU.**
+Maciej asked for `Aelem_sig` on the dense baseline, built as for AME, with a smaller `dff` so
+that the active parameters stay the same.
+
+- **One implementation for both models.** The gate code moved out of `src/core/ame.py` into
+  `src/core/attention_gates.py`, a mixin that AME's layer and the dense attention
+  (`RoPEAttention`, the `gqa` type) both use. The move changed nothing in AME. Four gated AME
+  h4 models have the same state dict, forward, gradients and eval readout, bit for bit,
+  before and after.
+- **The options:** `attention.gqa` takes AME's three.
+  - `read_gate`: `none`, `elementwise` or `headwise`;
+  - `output_gate`: `none` or `elementwise`;
+  - `gate_activation`: `sigmoid` or `silu`, unset meaning sigmoid.
+  - `Aelem_sig` is `{read_gate: elementwise, gate_activation: sigmoid}`. `mha` and `mqa`
+    take no options and build without gates.
+- **What A gates:** the query heads' output, `[B, n, H·d]`, before `W_O`, so `W_A` is
+  `dmodel → H·d`, `dmodel × dmodel` in the H family. Under GQA, A's head h is query head h,
+  whichever kv head it read. Everything else is as in AME:
+  - the gate's input is the layer's normalized input, and it has no bias;
+  - it is initialized by the SwiGLU gate's rule;
+  - it is drawn from a private generator, so it moves no other init.
+- **With the gates off, the dense model is the pre-gate model bit for bit.** The h4 model's
+  state dict and forward match digests recorded on the untouched tree, both plain and with
+  the QK-norm and the shift.
+
+**Matching.** The gate adds `dmodel²` weights per layer, exactly `dmodel/3` of SwiGLU width
+(`3 · dmodel · dmodel/3`), so the FF gives up that width: `dff = 256H − dmodel/3`. It is
+rounded to a multiple of 32, as AME v4's `dff` is, so `dff = 32 · round(22H/3)`.
+
+| | h12 | h16 | h20 |
+|---|---:|---:|---:|
+| `dff`: standard dense → gated | 3072 → 2816 | 4096 → 3744 | 5120 → 4704 |
+| `256H − dmodel/3`, exactly | 2816 | 3754.67 | 4693.33 |
+| Gate weights added | +7,077,888 | +16,777,216 | +32,768,000 |
+| FF weights removed | −7,077,888 | −17,301,504 | −31,948,800 |
+| Active parameters of the standard dense model | 183,454,896 | 354,715,392 | 620,351,920 |
+| Gated − standard | **0** | −524,288 (−0.148%) | +819,200 (+0.132%) |
+
+- **Exact only at h12.** `dmodel/3` is not an integer at h16 and h20, so no integer `dff`
+  matches there.
+  - The residuals are the size of AME v4's own against dense: +0.02%, +0.17% and −0.12%.
+  - Rounding to a multiple of 8 instead would leave −0.037% and +0.033% (`dff` 3752 and 4696).
+- **Training FLOPs per token** differ by the same count: 6 per weight.
+- **Checked at full size, h12.** Built from the two configs with the same seed, the 111
+  parameters the gated model shares with the standard one are bit-identical. Only the FF's
+  three matrices (a new shape) and the gates (new) differ.
+
+**Configs**, in `configs/ame_gate/`:
+- `dense_h12_Aelem_sig.yaml`, `dense_h16_Aelem_sig.yaml` and `dense_h20_Aelem_sig.yaml`:
+  copies of `configs/standard/dense_h*.yaml`, dense recipe v3 on LEM.
+- `dense_h16_Aelem_sig_4gpu.yaml` and `dense_h20_Aelem_sig_4gpu.yaml`: the 4-GPU twins,
+  inheriting the 1-GPU files as the standard twins do.
+- Composed, each differs from its standard twin only in `common.dff`, `common.attention.gqa`,
+  the job name, the run name and the tags. A test checks it.
+- Run names are `gate_dense_h<H>_Aelem_sig_lr<n>_v3`. They pair with the standard dense v3
+  runs: the same seed, data order, steps and schedule.
+
+**Tests**, on the CPU, in the worktree:
+- **Baseline,** on the untouched tree (`82743606`): CPU gate 675 passed, 0 failed, 0 skipped
+  (924 s); slow CPU tests 9 passed (291 s).
+- **After:** CPU gate 796 passed, 0 failed, 0 skipped (51 deselected, 712 s); slow CPU tests 10 passed (385 s); `black --check` clean.
+- **New, `tests/test_dense_gates.py` (112):**
+  - no regression: the digests above, and the default equal to an explicit `none`;
+  - the options and their messages;
+  - shapes and init: A gates the H·d query channels, not the kv heads';
+  - a build on the meta device;
+  - init isolation for every gate combination;
+  - the math, against the gates transcribed around an ungated twin's heads' output, read by
+    a hook on `W_O`. Headwise A is elementwise A with tied rows, B is its gate times the
+    ungated output, and headwise A closes query heads, not kv heads;
+  - gradients, one train-mode graph under compile (`aot_eager`), a state dict round trip,
+    weight decay and the FLOP count;
+  - the readout: eval forwards only, equal to a hand computation, still recorded in a
+    compiled eval, and logged by the trainer;
+  - matching: each config differs from its standard twin only where intended, and the
+    parameter differences in the table are exact.
+- **Added to other files:**
+  - `tests/test_attention_registry.py` (3): the options pass `build_attention` and reach
+    every gqa layer, and no AME layer;
+  - `tests/test_init_rng.py` (6 switches);
+  - `tests/test_training_smoke.py` (1, slow): a dense stack with `Aelem_sig`, the QK-norm and
+    the shift through `main.py`, with the readout logged by every layer at both evals.
+- No GPU test and no run: CPU only, as asked.
 
 ## Implementation plan
 
