@@ -10,9 +10,8 @@ where it departs from the plan: [As built](#as-built-on-ame_gate). Branch `ame_g
 2026-11-28 with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a
 blow-up. Stage 2 waits for Maciej's choice. The same nine arms at h16, on 4 GPUs each,
 finished on 2026-11-29: `Aelem_sig` wins again (−0.035), `AelemB_sig` wins too (−0.027), and
-SiLU on B blew up again. The five runs that blew up rerun at LR 2⁻⁹ (submitted 2026-11-30):
-the three at h12 finished without blowing up, and none beats the control; the two at h16
-are queued.
+SiLU on B blew up again. The five runs that blew up reran at LR 2⁻⁹ on 2026-11-30: none blew
+up, and none beats its control. The four SiLU runs end where their blown-up runs ended.
 
 Two gates in the style of the feed-forward's SwiGLU gate, `φ(W_g h) ⊙ (…)`, put on AME's
 attention. Each works alone, and both together are a valid config:
@@ -602,7 +601,7 @@ five ties and three losses ([results](#stage-1-the-screen-9-runs)). The
 [h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28), 9 runs on 4 GPUs each,
 finished on 2026-11-29: `Aelem_sig` won again. The five runs that blew up rerun
 [at LR 2⁻⁹](#the-blow-ups-rerun-one-lr-step-lower-5-runs-maciej-2026-11-30), submitted on
-2026-11-30. The three at h12 finished without blowing up, and none beats the control.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
+2026-11-30. All five finished without blowing up, and none beats its control.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
 Maciej's choice after Stage 1.
 
 **The question.** At matched active parameters, does a gate beat the ungated AME h12, which
@@ -988,13 +987,18 @@ Asked by Maciej on 2026-11-30: every run that blew up at LR 2⁻⁸, at either s
 LR step lower. Nothing else changes: same cluster and GPUs, same seed, data order, steps and
 schedule.
 
-| Job | Run | Gap at 2⁻⁸ | Blow-up at 2⁻⁸ | GPUs |
-|---|---|---:|---|---:|
-| 48574 | `gate_h12_Ahead_sig_lr9` | +0.0776 | steps 442–650 | 1 |
-| 48576 | `gate_h12_Ahead_silu_lr9` | +0.0488 | steps 72–92 | 1 |
-| 48577 | `gate_h12_B_silu_lr9` | +0.0737 | steps 68–85 | 1 |
-| 48573 | `gate_h16_B_silu_lr9` | +0.0578 | steps 62–79 | 4 |
-| 48575 | `gate_h16_AelemB_silu_lr9` | +0.0544 | steps 72–87 | 4 |
+**Result (all five done 2026-11-30): the lower LR removed every blow-up, and no rerun beats its
+control.** The four SiLU runs end where their blown-up runs ended, within 0.011, so the
+blow-ups were not what cost them. Only `Ahead_sig` at h12 gained from the lower LR (−0.059),
+and only up to a tie. The gaps are the last-500 paired gaps against the size's 2⁻⁸ control.
+
+| Job | Run | GPUs | Gap at 2⁻⁸ | Blow-up at 2⁻⁸ | Gap at 2⁻⁹ | Blow-up at 2⁻⁹ | Verdict at 2⁻⁹ |
+|---|---|---:|---:|---|---:|---|---|
+| 48574 | `gate_h12_Ahead_sig_lr9` | 1 | +0.0776 | steps 442–650 | +0.0184 | none | tie, so a loss by the time rule |
+| 48576 | `gate_h12_Ahead_silu_lr9` | 1 | +0.0488 | steps 72–92 | +0.0386 | none | loss |
+| 48577 | `gate_h12_B_silu_lr9` | 1 | +0.0737 | steps 68–85 | +0.0734 | none | loss |
+| 48573 | `gate_h16_B_silu_lr9` | 4 | +0.0578 | steps 62–79 | +0.0571 | none; a +0.22 bump at steps 45–47 | loss |
+| 48575 | `gate_h16_AelemB_silu_lr9` | 4 | +0.0544 | steps 72–87 | +0.0535 | none | loss |
 
 - **Configs:** `configs/ame_gate/<size>_<arm>_lr9.yaml` (`757b04f6` on `ame_gate`), copies of
   the screen's files.
@@ -1017,9 +1021,9 @@ schedule.
 - **Not rerun:** the three runs of these arms that trained cleanly at 2⁻⁸ (`Ahead_sig` and
   `Ahead_silu` at h16, `AelemB_silu` at h12).
 - **Ran:** the three h12 runs started between 01:06 and 01:59 and took about 4.0 h each; the
-  last finished at 05:59. At 06:05 the two h16
-  runs were still queued: a higher-priority 4-GPU job of another user takes the next free GPUs,
-  and after it h100a has at most 3 GPUs we could get, preemption included.
+  last finished at 05:59. The two h16 runs waited for 4 free GPUs, behind a higher-priority
+  4-GPU job of another user, then ran one after the other: `B_silu` from 14:09 to 18:11,
+  `AelemB_silu` from 18:11 to 22:19.
 
 **h12 results (2026-11-30): no blow-ups, no wins.** The three h12 runs finished at their last
 step with `final_ce` in W&B. The numbers are computed as in Stage 1, plus the gap to each arm's
@@ -1077,6 +1081,48 @@ sink mass 0.181):
   run. The loss still does not improve.
 - **SiLU's B rescales even more at 2⁻⁹:** a mean of 1.05, against 0.79 at 2⁻⁸. The sink keeps
   its share, 0.19.
+
+**h16 results (2026-11-30): no blow-ups, no wins.** Both runs finished at their last step with
+`final_ce` in W&B, in 4.0 h (`B_silu`) and 4.1 h (`AelemB_silu`). Computed as at h12.
+
+| Arm | W&B | `final_ce` | Last-500 gap to `control` | To its own 2⁻⁸ run | s/step | Peak GiB | Verdict |
+|---|---|---:|---:|---:|---:|---:|---|
+| `control`, 2⁻⁸ | `yp9nytah` | 2.8857 | | | 1.761 | 45.8 | |
+| `B_silu` | `9bwy5oaa` | 2.9453 | +0.0571 | −0.0006 | 1.777 (+0.9%) | 46.8 (+2.1%) | loss |
+| `AelemB_silu` | `fxrmm486` | 2.9404 | +0.0535 | −0.0010 | 1.814 (+3.0%) | 47.8 (+4.4%) | loss |
+
+- **Neither blew up.** `AelemB_silu` had no early rise and no spike. `B_silu` had one bump at
+  steps 45–47: +0.22 above the median of the 10 steps before it, gone by step 49, with a grad
+  norm of at most 1.9. Its 2⁻⁸ blow-up reached +1.91, with a grad norm of 6.0. Neither run
+  had a spike after step 100; `AelemB_silu`'s four at 2⁻⁸ were its blow-up's tail.
+- **Both end where their blown-up runs ended,** within 0.001, as `B_silu` did at h12. SiLU on B
+  costs about 0.055 at h16, with or without a blow-up.
+- **Both start fast,** 0.88–0.90 ahead of the control over steps 20–60, and fall behind from
+  about step 1080.
+
+The gap to `control` by window of steps:
+
+| Arm | 0–100 | 100–250 | 250–500 | 500–1000 | 1000–2000 | 2000–3000 | 3000–4000 | 4000–5000 | 5000–6000 | 6000–7130 | last 500 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `B_silu` | −0.673 | −0.378 | −0.163 | −0.039 | +0.013 | +0.029 | +0.034 | +0.041 | +0.046 | +0.053 | +0.057 |
+| `AelemB_silu` | −0.722 | −0.450 | −0.185 | −0.044 | +0.010 | +0.025 | +0.029 | +0.036 | +0.042 | +0.050 | +0.053 |
+
+The gap to the arm's own 2⁻⁸ run, the same windows:
+
+| Arm | 0–100 | 100–250 | 250–500 | 500–1000 | 1000–2000 | 2000–3000 | 3000–4000 | 4000–5000 | 5000–6000 | 6000–7130 | last 500 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `B_silu` | −0.436 | −0.433 | −0.271 | −0.151 | −0.073 | −0.043 | −0.031 | −0.022 | −0.015 | −0.006 | −0.001 |
+| `AelemB_silu` | −0.465 | −0.592 | −0.236 | −0.152 | −0.096 | −0.053 | −0.036 | −0.024 | −0.015 | −0.006 | −0.001 |
+
+**Readouts at the last eval**, 2⁻⁸ → 2⁻⁹, each the mean over the 16 layers. With the banks
+sharded, there is no attention entropy or sink mass.
+
+| Arm | A mean | A below 0.05 | A below 0 | B mean | B below 0.05 | B below 0 | Loss spikes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `B_silu` | | | | 0.506 → 0.807 | 0.342 → 0.306 | 0.289 → 0.272 | 0 → 0 |
+| `AelemB_silu` | 0.252 → 0.337 | 0.521 → 0.476 | 0.467 → 0.432 | 0.776 → 1.132 | 0.298 → 0.225 | 0.265 → 0.199 | 4 → 0 |
+
+- SiLU's B rescales more at 2⁻⁹ at h16 too: a mean of 0.81 and 1.13, against 0.51 and 0.78.
 
 ### Stage 2: follow-ups, chosen by Maciej after Stage 1
 
