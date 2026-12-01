@@ -1,17 +1,22 @@
 # AME attention gates: a read gate and an output gate
 
-**Status: implemented on `ame_gate` at `7d9af3f3` (2026-11-27), CPU- and GPU-tested; the h12
-screen is done.** CPU gate: 672 passed, 0 skipped, 0 failed (baseline: 580 passed, 0
-skipped, 0 failed). Slow CPU tests: 9 passed, 0 failed (baseline: 7 passed). `black --check`
-clean. GPU tests: 39 passed on h100a ([Stage 0](#stage-0-before-any-run)). What was built, and
-where it departs from the plan: [As built](#as-built-on-ame_gate). Branch `ame_gate` (worktree
-`~/code/nano-ame-gate`, cut from `ame_main`), not merged into `ame_main`. Designed 2026-11-27
-(Maciej). [Experiments at h12](#experiments-at-h12): Stage 0 passed; Stage 1 finished on
-2026-11-28 with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a
-blow-up. Stage 2 waits for Maciej's choice. The same nine arms at h16, on 4 GPUs each,
-finished on 2026-11-29: `Aelem_sig` wins again (−0.035), `AelemB_sig` wins too (−0.027), and
-SiLU on B blew up again. The five runs that blew up reran at LR 2⁻⁹ on 2026-11-30: none blew
-up, and none beats its control. The four SiLU runs end where their blown-up runs ended.
+**Status: finished. The gate tests ran from 2026-11-27 to 2026-11-30. On 2026-12-01 Maciej
+chose `Aelem_sig`, the read gate A elementwise under sigmoid, as the winner: it becomes the new
+standard AME baseline, to be implemented on `ame_main` (not done yet). Stage 2 was not run.**
+The decision and every run with its result: [Outcome](#outcome-maciej-2026-12-01).
+
+Implemented on `ame_gate` at `7d9af3f3` (2026-11-27), CPU- and GPU-tested. CPU gate: 672
+passed, 0 skipped, 0 failed (baseline: 580 passed, 0 skipped, 0 failed). Slow CPU tests: 9
+passed, 0 failed (baseline: 7 passed). `black --check` clean. GPU tests: 39 passed on h100a
+([Stage 0](#stage-0-before-any-run)). What was built, and where it departs from the plan:
+[As built](#as-built-on-ame_gate). Branch `ame_gate` (worktree `~/code/nano-ame-gate`, cut
+from `ame_main`), not merged into `ame_main`. Designed 2026-11-27 (Maciej).
+[Experiments at h12](#experiments-at-h12): Stage 0 passed; Stage 1 finished on 2026-11-28
+with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a blow-up. The
+same nine arms at h16, on 4 GPUs each, finished on 2026-11-29: `Aelem_sig` wins again
+(−0.035), `AelemB_sig` wins too (−0.027), and SiLU on B blew up again. The five runs that
+blew up reran at LR 2⁻⁹ on 2026-11-30: none blew up, and none beats its control. The four
+SiLU runs end where their blown-up runs ended.
 
 Two gates in the style of the feed-forward's SwiGLU gate, `φ(W_g h) ⊙ (…)`, put on AME's
 attention. Each works alone, and both together are a valid config:
@@ -24,6 +29,72 @@ What AME is: [ame_implementation.md](ame_implementation.md). The standard models
 would extend: [standard_model_improvements.md](standard_model_improvements.md). The earlier
 *bank* gates acted on Q and K and are a different mechanism
 ([archive/ame_bank_gates_plan.md](archive/ame_bank_gates_plan.md)).
+
+## Outcome (Maciej, 2026-12-01)
+
+**Decision: the gate tests are finished, and `Aelem_sig` wins.** It is the read gate A,
+elementwise, under sigmoid, on the heads' reads before `W_O`: Qwen's G1 gate. It becomes the
+new standard AME baseline in place of the ungated AME v4 of `configs/standard/`, to be
+implemented on `ame_main`. No other gate was chosen. Stage 2 was not run.
+
+- **Why `Aelem_sig`:** it is the only arm that wins at both sizes: −0.029 at h12 and −0.035 at
+  h16, for 1.7% / 1.0% more time per step and 3.5% / 2.1% more peak memory. Its matched `dff`
+  (k = 1) is dense's own: 3072, 4096 and 5120 at h12, h16 and h20 ([Matching](#matching)).
+- **The other gates:**
+  - `AelemB_sig` wins only at h16, trails `Aelem_sig` at both sizes, and is slower: B adds
+    nothing.
+  - Every SiLU arm is behind its sigmoid twin, and SiLU on B loses at both sizes.
+  - Headwise A blew up under both activations at h12 and only ties at h16.
+  - At LR 2⁻⁹ no run blows up, and none wins.
+- **Not tested:** a second seed, a higher LR (2⁻⁷: Qwen trained gated models where the ungated
+  one diverged), h20, and the gates on the dense model.
+- **Cost:** about 225 GPU-h on entropy's H100s: 36 for the h12 screen, 145 for the h16 screen
+  and 44 for the 2⁻⁹ reruns.
+- **Next, on `ame_main`:**
+  1. Bring the gate code over from `ame_gate`: the `read_gate`, `output_gate` and
+     `gate_activation` options, off by default, with their tests and readout.
+  2. Set the standard AME configs to `read_gate: elementwise`, `gate_activation: sigmoid` and
+     the matched `dff`.
+  3. The recipe changes, so its runs pair with no earlier run: the AME standard baselines need
+     new runs.
+
+**Every run.** All ran on entropy, paired: the same seed and data order within each size.
+- h12: 1 GPU, 3815 steps (4B tokens). h16: 4 GPUs, 7630 steps (8B tokens).
+- The gap is the last-500-step paired train-loss gap against the size's 2⁻⁸ control.
+  Negative is better, and within ±0.022 is a tie.
+- Every gated arm is 0.9–3.1% slower per step, so by the time rule every tie is a loss too.
+
+| Size | Arm | LR | Job | W&B | `final_ce` | Gap | Verdict | Note |
+|---|---|---|---|---|---:|---:|---|---|
+| h12 | `control` | 2⁻⁸ | 47294 | `pl7uweqs` | 3.1465 | | | the ungated AME v4 |
+| h12 | `Ahead_sig` | 2⁻⁸ | 47295 | `to1rtqyu` | 3.2197 | +0.0776 | loss | blew up, steps 442–650 |
+| h12 | `Ahead_silu` | 2⁻⁸ | 47296 | `v1p7ci03` | 3.1924 | +0.0488 | loss | blew up, steps 72–92 |
+| h12 | **`Aelem_sig`** | 2⁻⁸ | 47297 | `f61hxi18` | 3.1211 | **−0.0287** | **win** | |
+| h12 | `Aelem_silu` | 2⁻⁸ | 47298 | `n3lhpvy5` | 3.1289 | −0.0177 | tie | |
+| h12 | `B_sig` | 2⁻⁸ | 47299 | `r6f5azgc` | 3.1543 | +0.0062 | tie | |
+| h12 | `B_silu` | 2⁻⁸ | 47300 | `1dtc1vj0` | 3.2168 | +0.0737 | loss | blew up, steps 68–85 |
+| h12 | `AelemB_sig` | 2⁻⁸ | 47301 | `5kjz5zlw` | 3.1299 | −0.0166 | tie | |
+| h12 | `AelemB_silu` | 2⁻⁸ | 47302 | `368693is` | 3.1602 | +0.0152 | tie | |
+| h16 | `control` | 2⁻⁸ | 47392 | `yp9nytah` | 2.8857 | | | the ungated AME v4 |
+| h16 | `Ahead_sig` | 2⁻⁸ | 47393 | `hrbsn8bo` | 2.8662 | −0.0206 | tie | |
+| h16 | `Ahead_silu` | 2⁻⁸ | 47394 | `3t9s3g85` | 2.8789 | −0.0064 | tie | |
+| h16 | **`Aelem_sig`** | 2⁻⁸ | 47395 | `apwaw6a9` | 2.8516 | **−0.0347** | **win** | |
+| h16 | `Aelem_silu` | 2⁻⁸ | 47396 | `fsdq700c` | 2.8721 | −0.0179 | tie | |
+| h16 | `B_sig` | 2⁻⁸ | 47397 | `qjclu1mx` | 2.8887 | +0.0034 | tie | |
+| h16 | `B_silu` | 2⁻⁸ | 47398 | `btcsw2np` | 2.9453 | +0.0578 | loss | blew up, steps 62–79 |
+| h16 | `AelemB_sig` | 2⁻⁸ | 47399 | `utx33tp9` | 2.8604 | −0.0273 | win | |
+| h16 | `AelemB_silu` | 2⁻⁸ | 47400 | `pnmu6ro2` | 2.9395 | +0.0544 | loss | blew up, steps 72–87 |
+| h12 | `Ahead_sig` | 2⁻⁹ | 48574 | `4tapp9cq` | 3.1680 | +0.0184 | tie | no blow-up; −0.059 against its 2⁻⁸ run |
+| h12 | `Ahead_silu` | 2⁻⁹ | 48576 | `wocvbgad` | 3.1846 | +0.0386 | loss | no blow-up; −0.010 against its 2⁻⁸ run |
+| h12 | `B_silu` | 2⁻⁹ | 48577 | `fer8n66g` | 3.2197 | +0.0734 | loss | no blow-up; −0.000 against its 2⁻⁸ run |
+| h16 | `B_silu` | 2⁻⁹ | 48573 | `9bwy5oaa` | 2.9453 | +0.0571 | loss | no blow-up; −0.001 against its 2⁻⁸ run |
+| h16 | `AelemB_silu` | 2⁻⁹ | 48575 | `fxrmm486` | 2.9404 | +0.0535 | loss | no blow-up; −0.001 against its 2⁻⁸ run |
+
+Before these, Stage 0 ran the GPU tests (job 47279, 39 passed) and a 60-step smoke of each
+h12 config (jobs 47280–47288). Each run's s/step, peak memory, gap by window of steps, gate
+readouts and sink mass are in [Stage 1](#stage-1-the-screen-9-runs),
+[the h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28) and
+[the 2⁻⁹ reruns](#the-blow-ups-rerun-one-lr-step-lower-5-runs-maciej-2026-11-30).
 
 ## Decisions (Maciej, 2026-11-27)
 
@@ -601,8 +672,9 @@ five ties and three losses ([results](#stage-1-the-screen-9-runs)). The
 [h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28), 9 runs on 4 GPUs each,
 finished on 2026-11-29: `Aelem_sig` won again. The five runs that blew up rerun
 [at LR 2⁻⁹](#the-blow-ups-rerun-one-lr-step-lower-5-runs-maciej-2026-11-30), submitted on
-2026-11-30. All five finished without blowing up, and none beats its control.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 waits for
-Maciej's choice after Stage 1.
+2026-11-30. All five finished without blowing up, and none beats its control.** Maciej agreed to the plan, with every gate under both activations. Stages 0 and 1 are the brief for the agent that runs them. Stage 2 was
+not run: on 2026-12-01 Maciej closed the tests and chose `Aelem_sig` for the standard AME
+model ([Outcome](#outcome-maciej-2026-12-01)).
 
 **The question.** At matched active parameters, does a gate beat the ungated AME h12, which
 gate does, and under which activation? If Qwen's gains carried over
@@ -1125,6 +1197,9 @@ sharded, there is no attention entropy or sink mass.
 - SiLU's B rescales more at 2⁻⁹ at h16 too: a mean of 0.81 and 1.13, against 0.51 and 0.78.
 
 ### Stage 2: follow-ups, chosen by Maciej after Stage 1
+
+**Not run.** On 2026-12-01 Maciej closed the gate tests and chose `Aelem_sig`
+([Outcome](#outcome-maciej-2026-12-01)). The list below records what was proposed.
 
 - **If A wins:**
   - the winner at LR 2⁻⁷ (Qwen trained gated models at an LR where the ungated one diverged);
