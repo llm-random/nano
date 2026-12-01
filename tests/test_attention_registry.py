@@ -305,3 +305,43 @@ def test_the_attention_gate_options_reach_every_ame_layer(stack):
     for layer in layers:
         if all(layer is not gated for gated in ame):
             assert not hasattr(layer, "read_gate_proj")
+
+
+# ---------------------------------------------------------------------------
+# The same gates on the dense attention (tests/test_dense_gates.py): the three
+# options of the `attention.gqa` block reach every gqa layer, base or mix, and
+# no other type's layer.
+
+
+def test_the_attention_gate_options_pass_build_attention_for_gqa():
+    layer = _build("gqa", attention={"type": "gqa", "gqa": GATE_OPTIONS})
+    assert {key: getattr(layer, key) for key in GATE_OPTIONS} == GATE_OPTIONS
+    with pytest.raises(ValueError, match="unknown attention.gqa options") as caught:
+        _build("gqa", attention={"type": "gqa", "gqa": {"read_gates": "headwise"}})
+    for key in GATE_OPTIONS:
+        assert key in str(caught.value), "the error lists the valid options"
+
+
+@pytest.mark.parametrize("stack", ["uniform", "mix"])
+def test_the_attention_gate_options_reach_every_gqa_layer_and_no_other(stack):
+    overrides = [
+        "common.attention.type=gqa",
+        "+common.attention.gqa={read_gate: elementwise}",
+    ]
+    if stack == "mix":
+        overrides.append("+common.attention.mix={type: ame, layers: every_2nd}")
+    model = _h4_model(overrides)
+    layers = [block.attention_layer.layer for block in model.encoder.blocks]
+    dense = [layer for layer in layers if type(layer).__name__ == "RoPEAttention"]
+    assert len(dense) == (4 if stack == "uniform" else 2)
+    for layer in dense:
+        assert (layer.read_gate, layer.output_gate, layer.gate_activation) == (
+            "elementwise",
+            "none",
+            "sigmoid",
+        )
+        assert layer.read_gate_proj.weight.shape == (layer.dmodel, layer.dmodel)
+    for layer in layers:
+        if all(layer is not gated for gated in dense):
+            assert layer.read_gate == "none"
+            assert not hasattr(layer, "read_gate_proj")

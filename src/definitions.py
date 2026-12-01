@@ -52,7 +52,8 @@ class AttentionSchema:
     # duplicate. One field per type that has options.
     ame: Any = None
     # {rope: false} is NoPE; {qk_norm: true} and {shift: true} add AME's
-    # QK-norm and KV shifting (_GQA_OPTIONS in src/core/attention.py)
+    # QK-norm and KV shifting; read_gate, output_gate and gate_activation are
+    # the attention gates, as in `ame` (_GQA_OPTIONS in src/core/attention.py)
     gqa: Any = None
     # AME's QK-norm and KV shifting on every layer of every type: null keeps
     # each type's default (mha/mqa/gqa off, ame on), true/false sets it

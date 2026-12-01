@@ -1,0 +1,38 @@
+# dense_h20_Aelem_sig.yaml on one LEM node (4 H100), as
+# configs/standard/dense_h20_4gpu.yaml is dense_h20.yaml there: only the GPU count and
+# what follows from it differ (FSDP2 in bf16 mixed precision, micro-batch 16 per GPU,
+# gradients reduced over 4 ranks). Composed, it differs from the standard twin only in
+# the FF width, the gate and the run's names (tests/test_dense_gates.py).
+defaults:
+  - dense_h20_Aelem_sig
+  - _self_
+
+trainer:
+  gradient_accumulation_steps: 8 # micro-batch 16 = 512 / (4 GPUs x 8)
+  distributed:
+    fsdp2:
+      # _trainer/llama.yaml's list, restated: dense_h20_Aelem_sig.yaml sets distributed to null
+      modules_to_shard:
+        - ${model.embedding._target_}
+        - ${model.encoder.block_fn._target_}
+        - ${model.head._target_}
+      reshard_after_forward: false # O33, ame_optimization_report.md §1.10
+  autocast_bf16: false # bf16 comes from FSDP2's mixed precision
+
+infrastructure:
+  slurm:
+    gres: gpu:hopper:4 # one whole LEM node; LEM's gres syntax
+    job-name: gate_dense_h20_Aelem_sig_4g
+    time: "1-00:00:00" # about 11 h on LEM (smoke 2.52 s/step), plus margin
+  metric_logger:
+    name: gate_dense_h20_Aelem_sig_lr9_v3_4gpu
+    tags:
+      - dense
+      - h20
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - dff_matched
+      - 4gpu

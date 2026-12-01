@@ -33,6 +33,12 @@ keeps its default (mha/mqa/gqa off, ame on). `gqa` and `ame` also take them as
 options; an option may repeat the stack-wide value but not contradict it -- that
 is a build error, not a silent win for either side. The planned types ignore
 both until they have a forward.
+
+The attention gates (src.core.attention_gates; documents/notes/ame_attention_gate.md)
+-- `read_gate`, `output_gate`, `gate_activation` -- are options of both types that
+take an options block, `ame` and `gqa`, one implementation for both: A on the
+heads' output before W_O, B on W_O's output. Unlike the two switches they have no
+stack-wide form; mha and mqa build without them.
 """
 
 from functools import partial
@@ -63,6 +69,9 @@ def _rope_attention(
     rope=True,
     qk_norm=False,
     shift=False,
+    read_gate="none",
+    output_gate="none",
+    gate_activation=None,
 ):
     dhead = dmodel // q_heads
     return RoPEAttention(
@@ -79,6 +88,10 @@ def _rope_attention(
         rope=rope,
         qk_norm=qk_norm,
         shift=shift,
+        read_gate=read_gate,
+        output_gate=output_gate,
+        gate_activation=gate_activation,
+        init_scale=init_scale,
     )
 
 
@@ -126,7 +139,9 @@ def _build_gqa(
     `attention: {type: gqa, gqa: {rope: false}}`. `qk_norm` and `shift` (both
     default false) arrive already merged with the stack-wide switches by
     build_attention, so the arguments are what this layer runs with, not the
-    options.
+    options. `read_gate`, `output_gate` and `gate_activation` are the
+    attention gates (src.core.attention_gates), AME's; both default to none,
+    and `read_gate: elementwise` alone is the `Aelem_sig` gate.
     """
     if q_heads % kv_heads:
         raise ValueError(f"gqa needs q_heads % kv_heads == 0, got {q_heads}/{kv_heads}")
@@ -145,6 +160,9 @@ def _build_gqa(
         rope=bool(options.get("rope", True)),
         qk_norm=bool(qk_norm),
         shift=bool(shift),
+        read_gate=options.get("read_gate", "none"),
+        output_gate=options.get("output_gate", "none"),
+        gate_activation=options.get("gate_activation"),
     )
 
 
@@ -283,8 +301,16 @@ _AME_OPTIONS = (
 )
 
 # The options `attention.gqa` accepts. `rope: false` is NoPE; `qk_norm: true`
-# and `shift: true` add AME's QK-norm and KV shifting (see _build_gqa).
-_GQA_OPTIONS = ("rope", "qk_norm", "shift")
+# and `shift: true` add AME's QK-norm and KV shifting; the last three are the
+# attention gates, as in `attention.ame` (see _build_gqa).
+_GQA_OPTIONS = (
+    "rope",
+    "qk_norm",
+    "shift",
+    "read_gate",
+    "output_gate",
+    "gate_activation",
+)
 
 # The stack-wide switches: `attention.<name>` applies to every layer of every
 # real type, and must agree with any per-type option of the same name.

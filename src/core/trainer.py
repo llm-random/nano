@@ -930,9 +930,9 @@ class Trainer:
         self.model.eval()
         saved_step = self.step
         self.metric_logger.set_step(None)  # disables heavy logging
-        # AME's attention-gate readout (src.core.ame) accumulates over eval-mode
-        # forwards; start it here, so what is logged below covers exactly this
-        # eval's batches.
+        # The attention gates' readout (src.core.attention_gates: AME's and the
+        # dense attention's) accumulates over eval-mode forwards; start it here,
+        # so what is logged below covers exactly this eval's batches.
         self._reset_gate_statistics()
         losses = []
         eval_fingerprint = []
@@ -970,7 +970,8 @@ class Trainer:
 
     def _log_gate_statistics(self):
         """Per-layer readouts taken during this eval, from any module that offers
-        them: AME's attention gates (src.core.ame, `gate_statistics`).
+        them: the attention gates (src.core.attention_gates, `gate_statistics`),
+        on AME's layers and on the dense attention's.
 
         Duck-typed like _log_layer_instrumentation, on a `gate_statistics()`
         method returning `{name: float}`, so a stack without attention gates

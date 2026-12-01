@@ -1,0 +1,85 @@
+# The standard dense model at h20 with the attention read gate `Aelem_sig`: A,
+# elementwise, under sigmoid, on the query heads' output before W_O -- Qwen's G1
+# gate (src/core/attention_gates.py). The gate the AME screens chose for the
+# standard AME model, here on dense attention (Maciej, 2026-12-01;
+# documents/notes/ame_attention_gate.md). One submit = 1 run.
+#
+# A copy of configs/standard/dense_h20.yaml (dense, recipe v3). Only these differ:
+#   - common.attention.gqa: read_gate elementwise, gate_activation sigmoid;
+#   - common.dff = 4704, matched: the gate adds dmodel^2 = 1,638,400 weights per
+#     layer, dmodel/3 = 426.67 of SwiGLU width (3 x 1280 x 426.67), so the FF
+#     gives that up: 5120 - 426.67 = 4693.33. Not an integer, so dff is the
+#     nearest multiple of 32, as AME v4 rounds its own: 4704 = 32 * round(22 * 20 / 3).
+#     That leaves 40,960 more weights per layer, 819,200 more in all: +0.132% of
+#     the standard dense h20 model's 620,351,920, and of its training FLOPs;
+#   - the run name, job name and tags.
+# Composed, the two configs differ in nothing else (tests/test_dense_gates.py). Same
+# seed, data order, steps and schedule: pair with the standard dense h20 run of
+# recipe v3. Only the feed-forward (its shape changed) and the gate (new) start
+# from other weights; every other parameter starts the same (src/core/init_rng.py).
+defaults:
+  - /base_schema
+  - ../_misc@_here_: default
+  - ../_cluster@_here_: lem
+  - ../_model/h_balanced@_here_: h20
+  - ../_trainer@_here_: llama
+  - ../_dataset@_here_: fineweb
+  - ../_checkpoints@_here_: none # save.path below switches on the final checkpoint
+  - _self_
+
+common:
+  sequence_length: 2049 # the model sees 2048 = 16 x 128; kept equal to the AME run
+  batch_size: 512 # sequences per optimizer step = 1,048,576 tokens
+  dff: 4704 # 32 * round(22 * 20 / 3): dense's 5120 less dmodel/3 for the gate
+  # Dense attention with RoPE (base 10000), the h_balanced default.
+  attention:
+    type: gqa
+    qk_norm: true # stack-wide switch: l2 per head, learned tau (no weight decay)
+    shift: true # stack-wide switch: KV shift, after QK-norm and before RoPE
+    gqa:
+      read_gate: elementwise # A: phi(W_A x) on the query heads' output, per channel
+      gate_activation: sigmoid # phi; also the default once a gate is on
+
+compile_blocks_full: true
+
+trainer:
+  # One GPU, micro-batch 4: 4 x 128 = 512 sequences per step ("One GPU" above).
+  gradient_accumulation_steps: 128 # micro-batch 4, as in the AME h20 run
+  mem_parallel_size: null # dense attention has no banks
+  distributed: null
+  autocast_bf16: true # bf16 comes from autocast instead of FSDP2
+
+  # The recipe. Everything not set here is a llama-trainer default:
+  #   - AdamW, weight decay 0.1;
+  #   - cosine schedule, warmup 1% = 152 steps, final LR 10% of peak;
+  #   - eval every 100 steps on 10 batches;
+  #   - final_ce on the fixed held-out set: 8192 samples x 2048 tokens.
+  n_steps: 15259 # D = 16B tokens / 1,048,576 tokens per step, rounded up
+  learning_rate: 9 # LR = 2^-9, dense h20's best n
+  checkpoint:
+    save:
+      # Only the final checkpoint is written (interval -1). It lands in the
+      # job's cemetery clone, under checkpoint/<job id>/, at about 7 GB.
+      path: checkpoint
+
+infrastructure:
+  slurm:
+    gres: gpu:hopper:1 # LEM's gres syntax
+    job-name: gate_dense_h20_Aelem_sig
+    # LEM's limit. The run takes about 47 h, an estimate: 40.97% MFU at
+    # micro-batch 4 on entropy (ame_optimization_report.md §1.16), +7% on LEM
+    # and for the QK-norm and shift, +4% for evals.
+    time: "3-00:00:00"
+    exclude: r16-11 # bad GPU (2026-11-06)
+  metric_logger:
+    project_name: nano-ame
+    name: gate_dense_h20_Aelem_sig_lr9_v3
+    tags:
+      - dense
+      - h20
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - dff_matched
