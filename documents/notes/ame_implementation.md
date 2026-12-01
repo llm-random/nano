@@ -4,10 +4,13 @@
 and tested, on CPU and on an H100, and the code is committed. **Its quality experiments ran
 from 2026-11-06 to 2026-11-22** (Stages 1–2c, then the changes tested for the standard
 models); their results and decisions are
-[standard_model_improvements.md](standard_model_improvements.md). Only the synthetic
-Stage 0 test of the mechanism has never run ([open item 1](#open-items-in-the-order-they-matter)).
+[standard_model_improvements.md](standard_model_improvements.md). The attention gates
+followed, from 2026-11-27 to 11-30 ([ame_attention_gate.md](ame_attention_gate.md)): their
+winner, `Aelem_sig`, joins the standard AME model (Maciej, 2026-12-01), not implemented yet.
+Only the synthetic Stage 0 test of the mechanism has never run
+([open item 1](#open-items-in-the-order-they-matter)).
 The throughput record is [ame_optimization_report.md](ame_optimization_report.md).
-Written 2026-11-03; this status block corrected 2026-11-27.
+Written 2026-11-03; this status block last updated 2026-12-01.
 
 AME — *Attention Memory Embedding* — replaces the Q and K projections of a standard
 attention head with two memory banks indexed by **token id**. The design record lives
@@ -38,7 +41,7 @@ developed in the `/home/maciej/code/nano-small-changes` worktree, which was remo
 | GPU *performance* | **18.1% MFU** at h20 when this was written. **Optimized since** to 35.02% at 4 GPUs and 37.96% at h16/1 GPU — [ame_optimization_report.md](ame_optimization_report.md) |
 | Code review (2026-11-03) | 8 findings, F1–F8, **all fixed** |
 | Fix plan | **all four phases applied** |
-| Experiments | **Run 2026-11-06 → 11-22**: Stages 1–2c and the standard-model tests, [standard_model_improvements.md](standard_model_improvements.md). The synthetic Stage 0 test has not run |
+| Experiments | **Run 2026-11-06 → 11-22**: Stages 1–2c and the standard-model tests, [standard_model_improvements.md](standard_model_improvements.md). Then the attention gates, 2026-11-27 → 11-30, [ame_attention_gate.md](ame_attention_gate.md): Maciej chose `Aelem_sig` for the standard AME model on 2026-12-01, not implemented yet. The synthetic Stage 0 test has not run |
 | Decode system | **not built, deliberately** |
 
 ## The method, as implemented
