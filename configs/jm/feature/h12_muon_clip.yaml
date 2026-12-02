@@ -19,7 +19,8 @@ infrastructure:
       - h12
       - chinchilla
       - wsd
-      - bs64
+      - bs256
+      - batch_warmup
       - muon
       - qk_clip
       - feature_compare2

@@ -199,12 +199,13 @@ Every config for a feature test run, local or cluster, goes in `configs/jm/featu
      `infrastructure.metric_logger.name: h12_<switch>` and the tags. Nothing else except
      FLOPs-matching, so the run compares directly with the `h12_chinchilla` baseline.
    - **FLOPs-matched:** total training FLOPs (`model_flops_per_token` in `src/core/mfu.py` ×
-     tokens) must equal `h12_chinchilla`'s (50_000 steps × 64×1024 tokens: the loaders read
+     tokens) must equal `h12_chinchilla`'s 3,276,800,000 tokens (since `feature_compare2`: batch
+     ramp 2_000 steps at 64, 2_000 at 128, then 11_000 at 256 = 15_000 steps; the loaders read
      1025 tokens per sequence and a step feeds `batch[:, :-1]`). Compute both models at s=1024, as
-     live MFU does (dense h12: 854,654,976 FLOPs/token; s=1023 before 2026-12-02's
-     `feature_compare2` round). If the switch changes FLOPs per token, set `trainer.n_steps` to match, rounded
-     to a multiple of 10 (decay and checkpoint intervals derive from it), with the arithmetic in a
-     one-line comment. A switch with no counted FLOPs change (QK-norm) keeps 50_000.
+     live MFU does (dense h12: 854,654,976 FLOPs/token). If the switch changes FLOPs per token,
+     set `trainer.n_steps` to 4_000 + (matched tokens − 393,216,000) / 262,144, rounded to a
+     multiple of 10 (decay and checkpoint intervals derive from it), with the arithmetic in a
+     one-line comment. A switch with no counted FLOPs change (QK-norm) keeps 15_000.
    - **Tags:** the list is replaced, not merged, so restate `h12_chinchilla`'s tags and add the
      switch's name.
    - **One LR:** `h12_chinchilla`'s tuned LR, 2^-10 (`learning_rate: 10`, best of its 5-LR

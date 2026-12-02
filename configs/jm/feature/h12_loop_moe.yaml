@@ -1,4 +1,4 @@
-# h12_moe iso-FLOP looped: 8 unique MoE blocks (2 prelude, 4 core looped twice, 2 coda) = depth 12; compare with h12_moe.
+# h12_moe_auxfree iso-FLOP looped: 8 unique MoE blocks (2 prelude, 4 core looped twice, 2 coda) = depth 12; compare with h12_moe_auxfree.
 defaults:
   - ../h12_chinchilla@_global_
   - ../../_ff_layer@model.encoder.block_fn.ff_layer_fn: moe
@@ -13,8 +13,16 @@ common:
     injection: none
 
 trainer:
-  # FLOPs-matched: depth 12 costs h12_moe's 854_986_752 FLOPs/token, so its 49_970 steps
-  n_steps: 49_970
+  # FLOPs-matched: depth 12 costs h12_moe's 855_097_344 FLOPs/token (s=1024), so its 14_990 steps
+  n_steps: 14_990
+
+model:
+  encoder:
+    block_fn:
+      ff_layer_fn:
+        # aux-loss-free, as h12_moe_auxfree (moe.yaml's default, written out)
+        load_balancing_loss_factor: 0.0
+        expert_bias_update_rate: 0.001
 
 infrastructure:
   metric_logger:
@@ -25,7 +33,9 @@ infrastructure:
       - chinchilla
       - wsd
       - qk_norm
-      - bs64
+      - bs256
+      - batch_warmup
       - moe
       - loop
       - loop_isoflop
+      - feature_compare2

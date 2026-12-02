@@ -1,0 +1,45 @@
+# h12_loop_moe with Muon on the hidden matrices: each expert's gate, up and down, and the router (2 GPUs: 4 experts per rank).
+defaults:
+  - ../h12_chinchilla@_global_
+  - ../../_ff_layer@model.encoder.block_fn.ff_layer_fn: moe
+  - override ../../_trainer/_optimizer@optimizer: muon
+  - _self_
+
+# learning_rate 10 (2^-10) inherited: Moonlight's update scale reuses AdamW's tuned LR and decay.
+
+common:
+  n_blocks: 8
+  loop:
+    n_loops: 2
+    n_prelude: 2
+    n_coda: 2
+    injection: none
+
+trainer:
+  # FLOPs-matched as h12_loop_moe (Muon adds no model FLOPs): depth 12 costs h12_moe's 855_097_344 FLOPs/token, so 14_990
+  n_steps: 14_990
+
+model:
+  encoder:
+    block_fn:
+      ff_layer_fn:
+        # aux-loss-free, as h12_moe_auxfree (moe.yaml's default, written out)
+        load_balancing_loss_factor: 0.0
+        expert_bias_update_rate: 0.001
+
+infrastructure:
+  metric_logger:
+    name: h12_loop_moe_muon
+    tags:
+      - nano
+      - h12
+      - chinchilla
+      - wsd
+      - qk_norm
+      - bs256
+      - batch_warmup
+      - moe
+      - muon
+      - loop
+      - loop_isoflop
+      - feature_compare2

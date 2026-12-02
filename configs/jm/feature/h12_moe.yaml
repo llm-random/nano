@@ -5,8 +5,8 @@ defaults:
   - _self_
 
 trainer:
-  # FLOPs-matched: 50_000 * 854_654_976 / 855_097_344 FLOPs/token (mfu.py at s=1024; router +0.05%) = 49_974 -> 49_970
-  n_steps: 49_970
+  # FLOPs-matched: 3_276_800_000 * 854_654_976 / 855_097_344 FLOPs/token (mfu.py at s=1024; router +0.05%) = 3_275_104_811 tokens; 4_000 ramp steps carry 393_216_000, the rest at batch 256 = 14_993 -> 14_990
+  n_steps: 14_990
 
 model:
   encoder:
@@ -25,6 +25,7 @@ infrastructure:
       - chinchilla
       - wsd
       - qk_norm
-      - bs64
+      - bs256
+      - batch_warmup
       - moe
       - feature_compare2

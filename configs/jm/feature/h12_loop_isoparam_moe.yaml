@@ -12,8 +12,8 @@ common:
     injection: none
 
 trainer:
-  # FLOPs-matched: 50_000 * 854_544_384 / 1_270_444_032 FLOPs/token (depth 20 + routers) = 33_632 -> 33_630
-  n_steps: 33_630
+  # FLOPs-matched: 3_276_800_000 * 854_654_976 / 1_270_628_352 FLOPs/token (mfu.py at s=1024; depth 20 + routers) = 2_204_053_940 tokens; 4_000 ramp steps carry 393_216_000, the rest at batch 256 = 10_908 -> 10_910
+  n_steps: 10_910
 
 infrastructure:
   metric_logger:
@@ -24,7 +24,8 @@ infrastructure:
       - chinchilla
       - wsd
       - qk_norm
-      - bs64
+      - bs256
+      - batch_warmup
       - moe
       - loop
       - loop_isoparam

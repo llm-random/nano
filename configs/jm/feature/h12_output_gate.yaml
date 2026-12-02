@@ -8,8 +8,8 @@ common:
     output_gate: true
 
 trainer:
-  # FLOPs-matched: 50_000 * 854_654_976 / 897_122_304 FLOPs/token (mfu.py at s=1024; gate +4.97%) = 47_633 -> 47_630
-  n_steps: 47_630
+  # FLOPs-matched: 3_276_800_000 * 854_654_976 / 897_122_304 FLOPs/token (mfu.py at s=1024; gate +4.97%) = 3_121_685_207 tokens; 4_000 ramp steps carry 393_216_000, the rest at batch 256 = 14_408 -> 14_410
+  n_steps: 14_410
 
 infrastructure:
   metric_logger:
@@ -20,6 +20,7 @@ infrastructure:
       - chinchilla
       - wsd
       - qk_norm
-      - bs64
+      - bs256
+      - batch_warmup
       - output_gate
       - feature_compare2

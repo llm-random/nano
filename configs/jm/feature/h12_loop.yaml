@@ -22,7 +22,8 @@ infrastructure:
       - chinchilla
       - wsd
       - qk_norm
-      - bs64
+      - bs256
+      - batch_warmup
       - loop
       - loop_isoflop
       - feature_compare2

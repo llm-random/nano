@@ -4,8 +4,11 @@ defaults:
   - ../h12_chinchilla@_global_
   - _self_
 
-# n_steps and LR 10 inherited. FLOPs-matched: a bag step = 6 rows of 1025 -> 64 x 1024 positions, as a plain step.
+# LR 10 inherited. FLOPs-matched: a bag step splices 6 rows of 1025 tokens into 1024 positions per sequence, as many as a plain step.
 trainer:
+  # the trainer can't splice bags from ramp slices, so batch 256 from step 0: 3_276_800_000 / 262_144 tokens
+  batch_size_warmup: null
+  n_steps: 12_500
   token_superposition:
     bag_size: 6
     # 30% = 15_000 of 50_000 steps, in WSD's stable phase (warmup ends at step 2_000, decay starts at 45_000)
@@ -13,8 +16,8 @@ trainer:
     # grad norm jumps 13x at the switch while Adam's v (beta2 0.999) remembers ~1_000 bag steps (W&B xutnbfji)
     rewarmup_steps: 1_000
   train_dataloader:
-    # bag steps read 6x the tokens: 14 workers per rank (of lem's 16 CPUs) cut them from 2.9x to 1.24x a plain step
-    num_workers: 14
+    # bag steps read 6x the tokens: 14 workers per rank cut them from 2.9x to 1.24x a plain step on lem; helios has 12 CPUs per GPU
+    num_workers: 11
 
 infrastructure:
   metric_logger:
@@ -25,7 +28,7 @@ infrastructure:
       - chinchilla
       - wsd
       - qk_norm
-      - bs64
+      - bs256
       - token_superposition
       - tst_rewarmup
       - feature_compare2

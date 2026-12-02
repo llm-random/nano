@@ -5,8 +5,8 @@ defaults:
   - _self_
 
 trainer:
-  # FLOPs-matched as h12_moe (the bias adds no FLOPs): 50_000 * 854_654_976 / 855_097_344 = 49_974 -> 49_970
-  n_steps: 49_970
+  # FLOPs-matched as h12_moe (the bias adds no FLOPs): 14_990
+  n_steps: 14_990
 
 model:
   encoder:
@@ -25,7 +25,8 @@ infrastructure:
       - chinchilla
       - wsd
       - qk_norm
-      - bs64
+      - bs256
+      - batch_warmup
       - moe
       - auxfree
       - feature_compare2
