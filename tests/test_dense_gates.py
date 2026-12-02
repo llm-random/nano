@@ -25,9 +25,10 @@ What these tests guard, beyond "the gated layer runs":
   differ from the standard dense configs only in the FF width, the gate and the
   run's names, and the FF gives up the gate's dmodel^2 per layer: the standard
   dense model's active parameters and training FLOPs, exactly at h12;
-- **the LR check at h12:** the gated AME config on LEM is the standard AME h12 config
-  but for the gate and the FF width, and each LR variant (`*_h12_Aelem_sig_lr7`,
-  `_lr9`, dense and AME) is its base but for the LR.
+- **the LR checks:** the gated AME config on LEM is the standard AME h12 config but
+  for the gate and the FF width; the Helios h16 bases train exactly as their LEM or
+  entropy twins; and each LR variant (h12 on LEM, h16 on Helios, dense and AME) is its
+  base but for the LR.
 
 Elsewhere: the options through build_attention in tests/test_attention_registry.py;
 init isolation in tests/test_init_rng.py (`SWITCHES`); a gated dense stack through
@@ -909,16 +910,55 @@ def test_matched_gated_dense_has_the_standard_dense_models_active_parameters(h):
 
 
 # ---------------------------------------------------------------------------
-# The LR check at h12 (Maciej, 2026-12-02): the gated dense and the gated AME model
-# one LR step either side of 2^-8, on LEM, one GPU each. The gated AME config on LEM
-# is configs/standard/ame_h12.yaml with the gate and dff 3072, as the entropy
-# screen's h12_Aelem_sig.yaml is there; each LR variant is its base but for the LR.
+# The LR checks (Maciej, 2026-12-02): the gated dense and the gated AME model one LR
+# step either side of their LR. At h12 on LEM, one GPU each, around 2^-8: the gated
+# AME config on LEM is configs/standard/ame_h12.yaml with the gate and dff 3072, as
+# the entropy screen's h12_Aelem_sig.yaml is there. At h16 on Helios, one node of 4
+# GPUs each, around dense's 2^-9 and AME's 2^-8: the Helios bases are the LEM gated
+# dense 4-GPU config and the entropy screen arm, on another cluster. Each LR variant is
+# its base but for the LR.
 
+# variant -> (base, the base's LR, the variant's LR), as n in 2^-n
 LR_VARIANTS = {
-    f"{model}_h12_Aelem_sig_lr{n}": (f"{model}_h12_Aelem_sig", n)
-    for model in ("dense", "ame")
-    for n in (7, 9)
+    **{
+        f"{model}_h12_Aelem_sig_lr{n}": (f"{model}_h12_Aelem_sig", 8, n)
+        for model in ("dense", "ame")
+        for n in (7, 9)
+    },
+    **{
+        f"dense_h16_Aelem_sig_4gpu_helios_lr{n}": (
+            "dense_h16_Aelem_sig_4gpu_helios",
+            9,
+            n,
+        )
+        for n in (8, 10)
+    },
+    **{
+        f"ame_h16_Aelem_sig_4gpu_helios_lr{n}": ("ame_h16_Aelem_sig_4gpu_helios", 8, n)
+        for n in (7, 9)
+    },
 }
+# A Helios base -> the config whose model, data and training it copies.
+HELIOS_BASES = {
+    "dense_h16_Aelem_sig_4gpu_helios": "dense_h16_Aelem_sig_4gpu",  # LEM
+    "ame_h16_Aelem_sig_4gpu_helios": "h16_Aelem_sig",  # entropy, the screen arm
+}
+
+
+@pytest.mark.parametrize("helios, twin", HELIOS_BASES.items())
+def test_a_helios_lr_check_base_is_its_twin_on_another_cluster(helios, twin):
+    cfg = _compose("ame_gate", helios)
+    a = OmegaConf.to_container(cfg, resolve=False)
+    b = OmegaConf.to_container(_compose("ame_gate", twin), resolve=False)
+    assert a["common"] == b["common"]
+    assert a["model"] == b["model"]
+    # The same training; only where the final checkpoint goes may differ.
+    assert {**a["trainer"], "checkpoint": None} == {**b["trainer"], "checkpoint": None}
+    assert a["trainer"]["checkpoint"]["save"]["path"] == "checkpoint"
+    assert cfg.infrastructure.server == "helios"
+    assert cfg.infrastructure.slurm.account == "plgllmefficont3-gpu-gh200"
+    assert job_gpu_count(cfg) == 4
+    check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
 
 
 def test_the_gated_ame_h12_config_on_lem_is_the_standard_one_but_for_the_gate():
@@ -946,24 +986,26 @@ def test_the_gated_ame_h12_config_on_lem_is_the_standard_one_but_for_the_gate():
     assert trainer == {**screen["trainer"], "checkpoint": None}
 
 
-@pytest.mark.parametrize("variant, base_and_lr", LR_VARIANTS.items())
-def test_an_lr_check_config_is_its_base_but_for_the_lr(variant, base_and_lr):
-    base, n = base_and_lr
-    cfg = _compose("ame_gate", variant)
+@pytest.mark.parametrize("variant, lrs", LR_VARIANTS.items())
+def test_an_lr_check_config_is_its_base_but_for_the_lr(variant, lrs):
+    base, base_n, n = lrs
+    assert abs(n - base_n) == 1, "one LR step"
+    cfg, base_cfg = _compose("ame_gate", variant), _compose("ame_gate", base)
     a = OmegaConf.to_container(cfg, resolve=False)
-    b = OmegaConf.to_container(_compose("ame_gate", base), resolve=False)
+    b = OmegaConf.to_container(base_cfg, resolve=False)
     assert set(_differences(a, b)) == {
         "trainer.learning_rate",
         "infrastructure.slurm.job-name",
         "infrastructure.metric_logger.name",
         "infrastructure.metric_logger.tags",
     }
-    assert (b["trainer"]["learning_rate"], a["trainer"]["learning_rate"]) == (8, n)
+    assert (b["trainer"]["learning_rate"], a["trainer"]["learning_rate"]) == (base_n, n)
     logger, base_logger = (c["infrastructure"]["metric_logger"] for c in (a, b))
-    assert logger["name"] == base_logger["name"].replace("_lr8_", f"_lr{n}_")
+    assert logger["name"] == base_logger["name"].replace(f"_lr{base_n}_", f"_lr{n}_")
     assert logger["tags"] == base_logger["tags"] + [f"lr{n}"]
     slurm, base_slurm = (c["infrastructure"]["slurm"] for c in (a, b))
     assert slurm["job-name"] == f"{base_slurm['job-name']}_lr{n}"
-    assert job_gpu_count(cfg) == 1
-    assert cfg.infrastructure.server == "lem"
+    h12 = "_h12_" in variant
+    assert job_gpu_count(cfg) == job_gpu_count(base_cfg) == (1 if h12 else 4)
+    assert cfg.infrastructure.server == ("lem" if h12 else "helios")
     check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check

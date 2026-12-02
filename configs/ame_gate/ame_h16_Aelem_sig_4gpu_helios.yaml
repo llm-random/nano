@@ -1,0 +1,78 @@
+# The gated AME h16 model on 4 GPUs, the h16 screen's arm `Aelem_sig`
+# (h16_Aelem_sig.yaml, entropy, W&B apwaw6a9), on one Helios node (4 GH200). Written for
+# the h16 LR check (Maciej, 2026-12-02): the _lr7 and _lr9 files run it one LR step either
+# side of AME h16's 2^-8; this file, at 2^-8, is their base. One submit = 1 run.
+#
+# A copy of h16_Aelem_sig.yaml, itself configs/standard/ame_h16_4gpu.yaml (AME v4) with the
+# gate and dff 4096. Only these differ:
+#   - the cluster: Helios, one node of 4 GH200 (aarch64), the grant's GH200 account;
+#   - the final checkpoint in the job's cemetery clone on group storage (about 24 GB with
+#     the bank state), as on LEM; entropy put it on /storage_nvme_3;
+#   - an 8 h limit; the run took 4.0 h on entropy;
+#   - the run name, job name and tags.
+# Model, data and training compose to the screen arm's exactly (tests/test_dense_gates.py).
+# With the banks column-sharded, attention entropy and sink mass are not logged (they need
+# the whole banks); the gate readout is.
+defaults:
+  - /base_schema
+  - ../_misc@_here_: default
+  - ../_cluster@_here_: helios
+  - ../_model/h_balanced@_here_: h16
+  - ../_trainer@_here_: llama
+  - ../_dataset@_here_: fineweb
+  - ../_checkpoints@_here_: none # save.path below switches on the final checkpoint
+  - _self_
+
+common:
+  sequence_length: 2049 # the model sees 2048 = 16 x 128, so flex blocks align
+  batch_size: 512 # sequences per optimizer step = 1,048,576 tokens
+  dff: 4096 # 32 * round((26 - 2 * 1) * 16 / 3)
+  attention:
+    type: ame
+    ame:
+      shift: true
+      bank_init_std: 1.0e-4
+      read_gate: elementwise
+      gate_activation: sigmoid
+
+compile_blocks_full: true
+
+trainer:
+  gradient_accumulation_steps: 8 # micro-batch 16 = 512 / (4 GPUs x 8); 32 runs out of memory
+  mem_parallel_size: 4 # banks column-sharded over the 4 GPUs (Tier 3)
+  distributed:
+    fsdp2:
+      modules_to_shard:
+        - ${model.embedding._target_}
+        - ${model.encoder.block_fn._target_}
+        - ${model.head._target_}
+      reshard_after_forward: false # O33, ame_optimization_report.md section 1.10
+  autocast_bf16: false # bf16 comes from FSDP2's mixed precision
+  n_steps: 7630 # D = 8B tokens / 1,048,576 tokens per step, rounded up
+  n_tokens_b: null
+  learning_rate: 8 # LR = 2^-8, AME h16's best n
+  bank_lr_ratio: 4.0 # banks at 4 x 2^-8
+  checkpoint:
+    save:
+      path: checkpoint # final checkpoint only
+
+infrastructure:
+  slurm:
+    account: plgllmefficont3-gpu-gh200 # the grant's GH200 allocation
+    gres: gpu:4 # one whole Helios node; Helios's gres syntax
+    job-name: gate_ame_h16_4g_hel
+    time: "0-08:00:00"
+  metric_logger:
+    project_name: nano-ame
+    name: gate_ame_h16_Aelem_sig_lr8_v4_4gpu_helios
+    tags:
+      - ame
+      - h16
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v4
+      - bank_lr4
+      - bank_std1e4
+      - dff_matched
+      - 4gpu
+      - helios
