@@ -701,6 +701,39 @@ one GPU each.
     sit level with LEM or up to 0.016 behind, about what one LR step may change. A clean
     LEM triplet needs the base at 2⁻⁸ on LEM too, a fifth run (Maciej's call).
 
+### The LR check at h16, on Helios (Maciej, 2026-12-02)
+
+Maciej asked for the same check at h16, one LR step either side of each model's LR, on
+Helios: four jobs, each one node of 4 GH200.
+
+| Config, `configs/ame_gate/` | LR | Job | Cemetery branch |
+|---|---|---|---|
+| `dense_h16_Aelem_sig_4gpu_helios_lr8` | 2⁻⁸ | 27273439 | `gate_dense_h16_Aelem_sig_lr8_v3_4gpu_helios_2026-12-02_21-59-34` |
+| `dense_h16_Aelem_sig_4gpu_helios_lr10` | 2⁻¹⁰ | 27273440 | `gate_dense_h16_Aelem_sig_lr10_v3_4gpu_helios_2026-12-02_21-59-50` |
+| `ame_h16_Aelem_sig_4gpu_helios_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | 27273441 | `gate_ame_h16_Aelem_sig_lr7_v4_4gpu_helios_2026-12-02_22-00-05` |
+| `ame_h16_Aelem_sig_4gpu_helios_lr9` | 2⁻⁹, banks 4 × 2⁻⁹ | 27273442 | `gate_ame_h16_Aelem_sig_lr9_v4_4gpu_helios_2026-12-02_22-00-24` |
+
+- **Configs** (`9be912eb` on `ame_gate`):
+  - Two Helios bases. Each is a flattened copy that composes to the same model, data and
+    training as its twin: the gated dense 4-GPU config on LEM, and the entropy screen arm
+    `h16_Aelem_sig`.
+  - At dense's 2⁻⁹ and AME's 2⁻⁸ they are only bases; neither has been submitted.
+  - Each variant differs from its base only in the LR and the run's names. AME's banks stay
+    at 4× the LR. Tests in `tests/test_dense_gates.py` pin both.
+- **Submitted 22:01,** as the other runs: the local half with the secrets unset, the clones
+  checked (254 files each, no live secret line, the expected `#SBATCH` lines), and `sbatch`
+  with the W&B key from stdin.
+- **Queue:** pending on priority. A 4-GPU test job at 21:55 was forecast for 12-16.
+  - Slurm's forecasts have run days pessimistic.
+  - No maintenance is announced. The GPU partition was offline from 11-09 to 11-27 only.
+- **Data:** FineWeb from the `$SCRATCH` copy, refreshed 11-27 and trusted to about 12-25.
+- **Expected:** dense about 3.4 h, AME about 4 h, from their 4-GPU H100 runs.
+- **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
+  - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
+  - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy.
+  - Helios's GH200s are also other hardware. A clean triplet needs the two bases run on
+    Helios: two more 4-GPU jobs, configs ready (Maciej's call).
+
 ## Implementation plan
 
 Executed on 2026-11-27; the result is in [As built](#as-built-on-ame_gate).
