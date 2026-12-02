@@ -1,0 +1,50 @@
+# dense_h12_Aelem_sig.yaml on one LEM node (4 H100), asked by Maciej on
+# 2026-12-02. Only the GPU count and what follows from it differ, as between the
+# standard 4-GPU twins and their 1-GPU configs (configs/standard/dense_h16_4gpu.yaml):
+#   - FSDP2 shards the embedding, the blocks and the head, and computes in bf16
+#     through its mixed precision, where the 1-GPU run uses autocast;
+#   - gradients are reduced over 4 ranks;
+#   - the micro-batch stays the 1-GPU run's 32: 512 = 4 GPUs x 32 x 4.
+# Composed, it differs from dense_h12_Aelem_sig.yaml only in these settings and
+# the run's names (tests/test_dense_gates.py).
+#
+# No standard dense h12 run has used 4 GPUs, so this pairs with the 1-GPU dense
+# h12 run of recipe v3 (m8iemgcw, LEM): the same weights (every rank builds the
+# whole model from the seed before FSDP2 shards it) but for the FF and the gate,
+# and the same batches (world_size_independent). 1 GPU tied 4 GPUs in all four
+# pairs measured, within 0.003 (documents/notes/standard_baselines_report.md).
+defaults:
+  - dense_h12_Aelem_sig
+  - _self_
+
+trainer:
+  gradient_accumulation_steps: 4 # micro-batch 32 = 512 / (4 GPUs x 4), as on 1 GPU
+  distributed:
+    fsdp2:
+      # _trainer/llama.yaml's list, restated: dense_h12_Aelem_sig.yaml sets distributed to null
+      modules_to_shard:
+        - ${model.embedding._target_}
+        - ${model.encoder.block_fn._target_}
+        - ${model.head._target_}
+      reshard_after_forward: false # O33, ame_optimization_report.md §1.10
+  autocast_bf16: false # bf16 comes from FSDP2's mixed precision
+
+infrastructure:
+  slurm:
+    gres: gpu:hopper:4 # one whole LEM node; LEM's gres syntax
+    job-name: gate_dense_h12_Aelem_sig_4g
+    # About 1 h on LEM, an estimate: the 1-GPU run took 3.77 h, and dense h16 ran
+    # 4.0x faster on 4 GPUs (13.66 h -> 3.43 h); the gate adds 2-3% per step.
+    time: "0-04:00:00"
+  metric_logger:
+    name: gate_dense_h12_Aelem_sig_lr8_v3_4gpu
+    tags:
+      - dense
+      - h12
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - dff_matched
+      - 4gpu

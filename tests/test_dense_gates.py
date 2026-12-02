@@ -47,6 +47,7 @@ from src.core.attention import build_attention
 from src.core.attention_gates import GATE_ACTIVATIONS, OUTPUT_GATES, READ_GATES
 from src.core.mfu import model_flops_per_token
 from src.core.model import RoPEAttention, parameter_groups
+from src.definitions import check_point, job_gpu_count
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -828,6 +829,42 @@ def test_a_gated_dense_config_is_its_standard_config_but_for_the_gate_and_dff(
         "gate_activation": "sigmoid",
     }
     assert b["common"]["attention"]["gqa"] is None
+
+
+def test_the_h12_4gpu_gated_config_is_the_1gpu_one_on_one_node():
+    """dense_h12_Aelem_sig_4gpu has no standard twin (no standard dense h12 run
+    has used 4 GPUs): it is dense_h12_Aelem_sig with the parallel settings of the
+    standard 4-GPU twins, at the 1-GPU run's micro-batch, 32."""
+    four = _compose("ame_gate", "dense_h12_Aelem_sig_4gpu")
+    one = _compose("ame_gate", "dense_h12_Aelem_sig")
+    a = OmegaConf.to_container(four, resolve=False)
+    b = OmegaConf.to_container(one, resolve=False)
+    assert set(_differences(a, b)) == {
+        "trainer.gradient_accumulation_steps",
+        "trainer.distributed",
+        "trainer.autocast_bf16",
+        "infrastructure.slurm.gres",
+        "infrastructure.slurm.job-name",
+        "infrastructure.slurm.time",
+        "infrastructure.metric_logger.name",
+        "infrastructure.metric_logger.tags",
+    }
+    twin = OmegaConf.to_container(_compose("standard", "dense_h16_4gpu"), resolve=False)
+    assert a["trainer"]["distributed"] == twin["trainer"]["distributed"]
+    assert a["trainer"]["autocast_bf16"] is twin["trainer"]["autocast_bf16"] is False
+    assert (
+        a["infrastructure"]["slurm"]["gres"] == twin["infrastructure"]["slurm"]["gres"]
+    )
+    for cfg, gpus in ((four, 4), (one, 1)):
+        assert job_gpu_count(cfg) == gpus
+        assert (
+            cfg.common.batch_size == gpus * 32 * cfg.trainer.gradient_accumulation_steps
+        )
+        check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
+    assert four.trainer.train_dataloader.dataset.world_size_independent is True
+    logger_4, logger_1 = (c["infrastructure"]["metric_logger"] for c in (a, b))
+    assert logger_4["name"] == logger_1["name"] + "_4gpu"
+    assert logger_4["tags"] == logger_1["tags"] + ["4gpu"]
 
 
 @pytest.mark.parametrize("h", sorted(MATCHED))
