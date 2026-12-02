@@ -663,6 +663,43 @@ Maciej asked for both runs with the active parameters matched, on one LEM node e
   - A file still could be made: a test file in the h16 clone (project 649) was created and
     removed without error. The expired grace does not block new files, for now, so the
     paragraph above did not come true at 20:43.
+- **21:46: wrong; the expired grace does block new files.** A clone failed twice with "Disk
+  quota exceeded" ([the LR check](#the-lr-check-at-h12-maciej-2026-12-02)).
+  - The second try got exactly the 51 files that deleting the first try's partial clone had
+    freed, then failed.
+  - Over the soft limit with the grace expired, a new file in the project needs a file freed
+    somewhere in it. The 21:24 test file took such a freed slot.
+  - Until the project is under 900,096 files (144,730 fewer) or its quota is raised, a team
+    job that starts cannot create its Slurm log, and dies at once. That includes 6486668
+    and 6486669.
+
+### The LR check at h12 (Maciej, 2026-12-02)
+
+Maciej asked for the gated dense and the gated AME model at h12 one LR step either side of
+2⁻⁸: is 2⁻⁸ still the best LR after all the changes since it was tuned? Four runs on LEM,
+one GPU each.
+
+| Config, `configs/ame_gate/` | LR | Cemetery branch | State (21:50) |
+|---|---|---|---|
+| `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | cloned and checked; not submitted |
+| `dense_h12_Aelem_sig_lr9` | 2⁻⁹ | `gate_dense_h12_Aelem_sig_lr9_v3_2026-12-02_21-41-36` | cloned and checked; not submitted |
+| `ame_h12_Aelem_sig_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | `gate_ame_h12_Aelem_sig_lr7_v4_2026-12-02_21-41-49` | cloned and checked; not submitted |
+| `ame_h12_Aelem_sig_lr9` | 2⁻⁹, banks 4 × 2⁻⁹ | `gate_ame_h12_Aelem_sig_lr9_v4_2026-12-02_21-42-05` | pushed; the clone failed on the file quota, twice |
+
+- **Configs** (`6b8314d2` on `ame_gate`):
+  - `ame_h12_Aelem_sig.yaml` is `configs/standard/ame_h12.yaml` (AME v4, LEM) with the gate
+    and `dff` 3072. That is the entropy screen arm's model and training recipe, on LEM. At
+    2⁻⁸ it is only the base of the AME variants; it has not been submitted.
+  - Each variant differs from its base only in the LR and the run's names. AME's banks stay
+    at 4× the LR, so they move with it.
+  - Tests in `tests/test_dense_gates.py` pin both, and the base against the screen arm.
+- **Not submitted yet:** LEM's login node stopped answering at 21:45, even at the TCP level,
+  just before the `sbatch`. A background probe waits for it.
+- **The 2⁻⁸ points:**
+  - Dense: the 4-GPU gated run, job 6486668 (pending). 1 GPU tied 4 GPUs within 0.003.
+  - AME: the screen's `Aelem_sig`, `f61hxi18` (`final_ce` 3.1211), on entropy. Entropy runs
+    sit level with LEM or up to 0.016 behind, about what one LR step may change. A clean
+    LEM triplet needs the base at 2⁻⁸ on LEM too, a fifth run (Maciej's call).
 
 ## Implementation plan
 
