@@ -530,7 +530,8 @@ The new tests:
 
 ## The same gate on the dense model (Maciej, 2026-12-01)
 
-**Status: built on `ame_gate` at `d5551aec`, CPU-tested; nothing has run on a GPU.**
+**Status: built on `ame_gate` at `d5551aec`, CPU-tested. h12 and h16 submitted on 4 GPUs
+on LEM on 2026-12-02, pending ([below](#runs-h12-and-h16-on-4-gpus-lem-maciej-2026-12-02)).**
 Maciej asked for `Aelem_sig` on the dense baseline, built as for AME, with a smaller `dff` so
 that the active parameters stay the same.
 
@@ -613,6 +614,50 @@ rounded to a multiple of 32, as AME v4's `dff` is, so `dff = 32 · round(22H/3)`
   - `tests/test_training_smoke.py` (1, slow): a dense stack with `Aelem_sig`, the QK-norm and
     the shift through `main.py`, with the readout logged by every layer at both evals.
 - No GPU test and no run: CPU only, as asked.
+
+### Runs: h12 and h16 on 4 GPUs, LEM (Maciej, 2026-12-02)
+
+Maciej asked for both runs with the active parameters matched, on one LEM node each (4 H100).
+
+| | h12 | h16 |
+|---|---|---|
+| Config, `configs/ame_gate/` | `dense_h12_Aelem_sig_4gpu` (new, `f622a745`) | `dense_h16_Aelem_sig_4gpu` |
+| LR, tokens (steps) | 2⁻⁸, 4B (3815) | 2⁻⁹, 8B (7630) |
+| Micro-batch × accumulation × GPUs | 32 × 4 × 4 | 16 × 8 × 4 |
+| `dff` (active parameters against dense) | 2816 (exact) | 3744 (−0.148%) |
+| Job | 6486668 | 6486669 |
+| Cemetery branch | `gate_dense_h12_Aelem_sig_lr8_v3_4gpu_2026-12-02_14-42-14` | `gate_dense_h16_Aelem_sig_lr9_v3_4gpu_2026-12-02_14-42-31` |
+| W&B name (`nano-ame`) | `gate_dense_h12_Aelem_sig_lr8_v3_4gpu` | `gate_dense_h16_Aelem_sig_lr9_v3_4gpu` |
+| Pairs with | `m8iemgcw`, dense h12 v3 on 1 GPU, `final_ce` 3.0664 | `euohd18e`, dense h16 v3 on 4 GPUs, `final_ce` 2.8428 |
+| Expected | ~0.85 s/step, ~1 h | ~1.55 s/step, ~3.5 h |
+| Time limit | 4 h | 8 h |
+
+- **h12 has no 4-GPU dense twin:** no standard dense h12 run has used 4 GPUs.
+  - The new config is the 1-GPU one with the standard twins' parallel settings: FSDP2 in bf16
+    mixed precision, `reshard_after_forward: false`, at the 1-GPU micro-batch, 32. A test pins
+    what differs.
+  - It pairs with the 1-GPU run: the same batches (`world_size_independent`), and the same
+    weights but for the FF and the gate.
+  - 1 GPU tied 4 GPUs in all four pairs measured, within 0.003
+    ([standard_baselines_report.md](standard_baselines_report.md#1-gpu-against-4-gpus)).
+- **Judged as the AME screens were:** the paired gap in the mean train loss over the last
+  500 steps, and `final_ce`.
+  - On AME this gate gave −0.029 (h12) and −0.035 (h16).
+  - Qwen's parameter-matched dense gains run from −0.008 to −0.036.
+- **Submitted 2026-12-02, 14:43,** as the earlier gate runs were:
+  - the local half ran with the secrets unset;
+  - both clones were checked: 242 files each, no live secret line, no Slurm log, and the
+    expected `#SBATCH` lines and config values;
+  - `sbatch` ran from one shell that read the W&B key from stdin.
+- **Queue at 14:50:** both jobs pending on `QOSGrpGRES`.
+  - The cap that is full is the PLGrid partition's QoS, `gpu-plgrid`: 128 of 128 GPUs in use.
+    The grant's QoS stood at 6 of 32.
+  - Slurm planned h16 for 12-03 07:39. Its forecasts on LEM have run days pessimistic, but the
+    h16 4-GPU twins of 11-27 waited 15 and 22 h.
+- **LEM file quota:** 1,045,920 files at 14:43, over the 900,096 soft limit and 2,656 under
+  the hard limit. The grace ends about 20:43 today.
+  - If the project is still over the soft limit then, a job that starts later dies at once.
+  - One that ends later loses its final checkpoint, but not its `final_ce`.
 
 ## Implementation plan
 
