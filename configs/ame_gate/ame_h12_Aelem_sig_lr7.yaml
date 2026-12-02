@@ -1,0 +1,27 @@
+# ame_h12_Aelem_sig.yaml at LR 2^-7, one step above the 2^-8 AME h12 runs use: the LR
+# check (Maciej, 2026-12-02), whether 2^-8 is still the best LR for the gated AME model
+# after the changes made since it was tuned. The banks stay at 4x the LR, so they move
+# with it, to 4 x 2^-7. Only the LR and the run's names differ from the base
+# (tests/test_dense_gates.py). One submit = 1 run.
+defaults:
+  - ame_h12_Aelem_sig
+  - _self_
+
+trainer:
+  learning_rate: 7 # LR = 2^-7; banks at 4 x 2^-7 (the base's bank_lr_ratio 4)
+
+infrastructure:
+  slurm:
+    job-name: gate_ame_h12_Aelem_sig_lr7
+  metric_logger:
+    name: gate_ame_h12_Aelem_sig_lr7_v4
+    tags:
+      - ame
+      - h12
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v4
+      - bank_lr4
+      - bank_std1e4
+      - dff_matched
+      - lr7

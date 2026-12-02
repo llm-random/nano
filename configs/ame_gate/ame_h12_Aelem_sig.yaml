@@ -1,0 +1,78 @@
+# The standard AME model at h12 with the attention read gate `Aelem_sig` (A,
+# elementwise, under sigmoid; src/core/attention_gates.py), on LEM: the model the
+# gate decision makes the standard AME (Maciej, 2026-12-01;
+# documents/notes/ame_attention_gate.md, "Outcome"). Written for the LR check
+# (Maciej, 2026-12-02): ame_h12_Aelem_sig_lr7.yaml and _lr9.yaml run it one LR
+# step either side of 2^-8; this file, at 2^-8, is their base. One submit = 1 run.
+#
+# A copy of configs/standard/ame_h12.yaml (AME v4, LEM). Only these differ:
+#   - common.attention.ame: read_gate elementwise, gate_activation sigmoid;
+#   - common.dff = 3072 = 32 * round((26 - 2k) * 12 / 3) with k = 1 elementwise
+#     gate: the gate's dmodel^2 per layer takes the dmodel/3 of FF width that v4
+#     added, so the gated model keeps dense h12's active parameters (to +0.02%);
+#   - the run name, job name and tags.
+# Composed, the two differ in nothing else (tests/test_dense_gates.py). The entropy
+# screen's arm, configs/ame_gate/h12_Aelem_sig.yaml (W&B gate_h12_Aelem_sig_lr8), is
+# this model and recipe on entropy.
+defaults:
+  - /base_schema
+  - ../_misc@_here_: default
+  - ../_cluster@_here_: lem
+  - ../_model/h_balanced@_here_: h12
+  - ../_trainer@_here_: llama
+  - ../_dataset@_here_: fineweb
+  - ../_checkpoints@_here_: none # save.path below switches on the final checkpoint
+  - _self_
+
+common:
+  sequence_length: 2049 # the model sees 2048 = 16 x 128, so flex blocks align
+  batch_size: 512 # sequences per optimizer step = 1,048,576 tokens
+  dff: 3072 # 32 * round((26 - 2 * 1) * 12 / 3): v4's 3328 less dmodel/3 for the gate
+  # shift: true learns (alpha_1, alpha_2) and (beta_1, beta_2) per head and
+  # layer. slopes is unset, so AME uses its ALiBi ladder (horizons 16 to 8192).
+  # The sink and bank_gate: none are defaults.
+  attention:
+    type: ame
+    ame:
+      shift: true
+      bank_init_std: 1.0e-4 # N(0, sigma^2) bank rows; also the code default under the QK-norm since 2026-11-25
+      read_gate: elementwise # A: phi(W_A x) on the heads' read, per channel, before W_O
+      gate_activation: sigmoid # phi; also the default once a gate is on
+
+compile_blocks_full: true
+
+trainer:
+  gradient_accumulation_steps: 16 # micro-batch 32
+  mem_parallel_size: 1 # hand-managed bank path (Tier 2), banks unsharded
+  distributed: null # no FSDP2: one precision path with the h12 and h16 references
+  autocast_bf16: true
+
+  # Everything not set here is a llama-trainer default: AdamW, weight decay
+  # 0.1 (banks exempt), cosine schedule with 1% warmup to 10% of peak, eval
+  # every 100 steps, final_ce on the fixed 8192 x 2048 held-out set.
+  n_steps: 3815 # D = 4B tokens / 1,048,576 tokens per step, as the references
+  n_tokens_b: null
+  learning_rate: 8 # LR = 2^-8
+  bank_lr_ratio: 4.0 # banks at 4 x 2^-8 for the whole schedule (also the default)
+  checkpoint:
+    save:
+      path: checkpoint # final checkpoint only
+
+infrastructure:
+  slurm:
+    gres: gpu:hopper:1
+    job-name: gate_ame_h12_Aelem_sig
+    time: "0-07:00:00" # the ungated run took 4.34 h on LEM; the gate adds about 2% per step
+    exclude: r16-11 # bad GPU (2026-11-06)
+  metric_logger:
+    project_name: nano-ame
+    name: gate_ame_h12_Aelem_sig_lr8_v4
+    tags:
+      - ame
+      - h12
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v4
+      - bank_lr4
+      - bank_std1e4
+      - dff_matched

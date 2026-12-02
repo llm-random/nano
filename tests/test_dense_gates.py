@@ -24,7 +24,10 @@ What these tests guard, beyond "the gated layer runs":
 - **matching:** the gated dense configs (configs/ame_gate/dense_h*_Aelem_sig*.yaml)
   differ from the standard dense configs only in the FF width, the gate and the
   run's names, and the FF gives up the gate's dmodel^2 per layer: the standard
-  dense model's active parameters and training FLOPs, exactly at h12.
+  dense model's active parameters and training FLOPs, exactly at h12;
+- **the LR check at h12:** the gated AME config on LEM is the standard AME h12 config
+  but for the gate and the FF width, and each LR variant (`*_h12_Aelem_sig_lr7`,
+  `_lr9`, dense and AME) is its base but for the LR.
 
 Elsewhere: the options through build_attention in tests/test_attention_registry.py;
 init isolation in tests/test_init_rng.py (`SWITCHES`); a gated dense stack through
@@ -903,3 +906,64 @@ def test_matched_gated_dense_has_the_standard_dense_models_active_parameters(h):
         model_flops_per_token(gated, seq) - model_flops_per_token(standard, seq)
         == 6 * difference
     )
+
+
+# ---------------------------------------------------------------------------
+# The LR check at h12 (Maciej, 2026-12-02): the gated dense and the gated AME model
+# one LR step either side of 2^-8, on LEM, one GPU each. The gated AME config on LEM
+# is configs/standard/ame_h12.yaml with the gate and dff 3072, as the entropy
+# screen's h12_Aelem_sig.yaml is there; each LR variant is its base but for the LR.
+
+LR_VARIANTS = {
+    f"{model}_h12_Aelem_sig_lr{n}": (f"{model}_h12_Aelem_sig", n)
+    for model in ("dense", "ame")
+    for n in (7, 9)
+}
+
+
+def test_the_gated_ame_h12_config_on_lem_is_the_standard_one_but_for_the_gate():
+    a = OmegaConf.to_container(_compose("ame_gate", "ame_h12_Aelem_sig"), resolve=False)
+    b = OmegaConf.to_container(_compose("standard", "ame_h12"), resolve=False)
+    assert set(_differences(a, b)) == {
+        "common.dff",
+        "common.attention.ame.read_gate",
+        "common.attention.ame.gate_activation",
+        "infrastructure.slurm.job-name",
+        "infrastructure.metric_logger.name",
+        "infrastructure.metric_logger.tags",
+    }
+    # One elementwise gate takes the dmodel/3 of FF width that v4 added.
+    assert a["common"]["dff"] == 3072 == 32 * round((26 - 2 * 1) * 12 / 3)
+    assert a["common"]["attention"]["ame"]["read_gate"] == "elementwise"
+    assert a["common"]["attention"]["ame"]["gate_activation"] == "sigmoid"
+    # The entropy screen's arm is the same model and training recipe.
+    screen = OmegaConf.to_container(
+        _compose("ame_gate", "h12_Aelem_sig"), resolve=False
+    )
+    assert a["common"] == screen["common"]
+    assert a["model"] == screen["model"]
+    trainer = {**a["trainer"], "checkpoint": None}
+    assert trainer == {**screen["trainer"], "checkpoint": None}
+
+
+@pytest.mark.parametrize("variant, base_and_lr", LR_VARIANTS.items())
+def test_an_lr_check_config_is_its_base_but_for_the_lr(variant, base_and_lr):
+    base, n = base_and_lr
+    cfg = _compose("ame_gate", variant)
+    a = OmegaConf.to_container(cfg, resolve=False)
+    b = OmegaConf.to_container(_compose("ame_gate", base), resolve=False)
+    assert set(_differences(a, b)) == {
+        "trainer.learning_rate",
+        "infrastructure.slurm.job-name",
+        "infrastructure.metric_logger.name",
+        "infrastructure.metric_logger.tags",
+    }
+    assert (b["trainer"]["learning_rate"], a["trainer"]["learning_rate"]) == (8, n)
+    logger, base_logger = (c["infrastructure"]["metric_logger"] for c in (a, b))
+    assert logger["name"] == base_logger["name"].replace("_lr8_", f"_lr{n}_")
+    assert logger["tags"] == base_logger["tags"] + [f"lr{n}"]
+    slurm, base_slurm = (c["infrastructure"]["slurm"] for c in (a, b))
+    assert slurm["job-name"] == f"{base_slurm['job-name']}_lr{n}"
+    assert job_gpu_count(cfg) == 1
+    assert cfg.infrastructure.server == "lem"
+    check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
