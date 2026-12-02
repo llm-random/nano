@@ -4,7 +4,7 @@ defaults:
   - ../h12_chinchilla@_global_
   - _self_
 
-# n_steps and LR 10 inherited. FLOPs-matched: a bag step = 6 rows of 1024 -> 64 x 1023 positions, as a plain step.
+# n_steps and LR 10 inherited. FLOPs-matched: a bag step = 6 rows of 1025 -> 64 x 1024 positions, as a plain step.
 trainer:
   token_superposition:
     bag_size: 6
@@ -28,3 +28,4 @@ infrastructure:
       - bs64
       - token_superposition
       - tst_rewarmup
+      - feature_compare2

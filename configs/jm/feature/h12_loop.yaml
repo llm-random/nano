@@ -11,7 +11,7 @@ common:
     n_coda: 2
     injection: none
 
-# FLOPs-matched as is: depth 12 gives the baseline's 854_544_384 FLOPs/token, so 50_000 steps.
+# FLOPs-matched as is: depth 12 gives the baseline's 854_654_976 FLOPs/token (s=1024), so 50_000 steps.
 
 infrastructure:
   metric_logger:
@@ -25,3 +25,4 @@ infrastructure:
       - bs64
       - loop
       - loop_isoflop
+      - feature_compare2

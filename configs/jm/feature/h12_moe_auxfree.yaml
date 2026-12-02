@@ -1,0 +1,31 @@
+# h12_moe balanced by DeepSeek-V3's aux-loss-free expert bias (arXiv 2408.15664) instead of the 0.01 aux loss.
+defaults:
+  - ../h12_chinchilla@_global_
+  - ../../_ff_layer@model.encoder.block_fn.ff_layer_fn: moe
+  - _self_
+
+trainer:
+  # FLOPs-matched as h12_moe (the bias adds no FLOPs): 50_000 * 854_654_976 / 855_097_344 = 49_974 -> 49_970
+  n_steps: 49_970
+
+model:
+  encoder:
+    block_fn:
+      ff_layer_fn:
+        # aux-loss-free, as run 90rebxln (moe.yaml's default, written out)
+        load_balancing_loss_factor: 0.0
+        expert_bias_update_rate: 0.001
+
+infrastructure:
+  metric_logger:
+    name: h12_moe_auxfree
+    tags:
+      - nano
+      - h12
+      - chinchilla
+      - wsd
+      - qk_norm
+      - bs64
+      - moe
+      - auxfree
+      - feature_compare2

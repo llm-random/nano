@@ -1,12 +1,20 @@
-# h12_chinchilla with the MoE feed-forward (configs/_ff_layer/moe.yaml): 8 experts, top-2, each dff/2 wide.
+# h12_chinchilla with the MoE feed-forward (configs/_ff_layer/moe.yaml): 8 experts, top-2, each dff/2 wide, balanced by a 0.01 aux loss.
 defaults:
   - ../h12_chinchilla@_global_
   - ../../_ff_layer@model.encoder.block_fn.ff_layer_fn: moe
   - _self_
 
 trainer:
-  # FLOPs-matched: 50_000 * 854_544_384 / 854_986_752 FLOPs/token (router +0.05%) = 49_974 -> 49_970
+  # FLOPs-matched: 50_000 * 854_654_976 / 855_097_344 FLOPs/token (mfu.py at s=1024; router +0.05%) = 49_974 -> 49_970
   n_steps: 49_970
+
+model:
+  encoder:
+    block_fn:
+      ff_layer_fn:
+        # balance loss, as run rphl2ycb; moe.yaml's default is aux-loss-free (h12_moe_auxfree)
+        load_balancing_loss_factor: 0.01
+        expert_bias_update_rate: 0.0
 
 infrastructure:
   metric_logger:
@@ -19,3 +27,4 @@ infrastructure:
       - qk_norm
       - bs64
       - moe
+      - feature_compare2

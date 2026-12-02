@@ -16,9 +16,9 @@ Every switch is off by default, and off means identical training to before.
 **Needs Janek:**
 - Run tasks 5 and 6 in parallel once 4 lands? Recommended: yes.
 - Before task 5: still wanted, and at what sequence length and k?
-- Load sequence_length + 1 tokens so the model input is 1024, not 1023? Speeds up every run ~3%, but needs a new h12 baseline.
+- Decided 2026-12-02, yes: the loaders read sequence_length + 1 tokens, so the model input is 1024, not 1023.
 
-**Last change:** 2026-11-30: document masking's speed fixed: steps now 1.6% slower than without it (were 15%); h12 loss result unchanged (0.006 below baseline).
+**Last change:** 2026-12-02: model input now 1024; the h12 baseline and every feature run are set to rerun with a new seed, tagged feature_compare2.
 
 ## AI
 
@@ -199,9 +199,10 @@ Every config for a feature test run, local or cluster, goes in `configs/jm/featu
      `infrastructure.metric_logger.name: h12_<switch>` and the tags. Nothing else except
      FLOPs-matching, so the run compares directly with the `h12_chinchilla` baseline.
    - **FLOPs-matched:** total training FLOPs (`model_flops_per_token` in `src/core/mfu.py` ×
-     tokens) must equal `h12_chinchilla`'s (50_000 steps × 64×1023 tokens: a step feeds
-     `batch[:, :-1]`). Compute both models at s=1023, as live MFU does (dense h12: 854,544,384
-     FLOPs/token). If the switch changes FLOPs per token, set `trainer.n_steps` to match, rounded
+     tokens) must equal `h12_chinchilla`'s (50_000 steps × 64×1024 tokens: the loaders read
+     1025 tokens per sequence and a step feeds `batch[:, :-1]`). Compute both models at s=1024, as
+     live MFU does (dense h12: 854,654,976 FLOPs/token; s=1023 before 2026-12-02's
+     `feature_compare2` round). If the switch changes FLOPs per token, set `trainer.n_steps` to match, rounded
      to a multiple of 10 (decay and checkpoint intervals derive from it), with the arithmetic in a
      one-line comment. A switch with no counted FLOPs change (QK-norm) keeps 50_000.
    - **Tags:** the list is replaced, not merged, so restate `h12_chinchilla`'s tags and add the

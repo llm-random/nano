@@ -17,3 +17,4 @@ infrastructure:
       - qk_norm
       - bs64
       - muon
+      - feature_compare2

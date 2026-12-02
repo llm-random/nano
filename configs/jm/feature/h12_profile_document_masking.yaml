@@ -10,8 +10,8 @@ defaults:
   - _self_
 
 common:
-  # the model sees one token less: 1023 as in h12_chinchilla, or 1024
-  ^sequence_length: [1024, 1025]
+  # the model input: 1023 as h12_chinchilla before feature_compare2, or 1024 as now
+  ^sequence_length: [1023, 1024]
   batch_size: 64
   attention:
     ^document_masking: [false, true]

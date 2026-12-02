@@ -22,3 +22,4 @@ infrastructure:
       - bs64
       - muon
       - qk_clip
+      - feature_compare2

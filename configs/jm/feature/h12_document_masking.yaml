@@ -18,3 +18,4 @@ infrastructure:
       - qk_norm
       - bs64
       - document_masking
+      - feature_compare2

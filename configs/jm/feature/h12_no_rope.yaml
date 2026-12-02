@@ -18,3 +18,4 @@ infrastructure:
       - qk_norm
       - bs64
       - no_rope
+      - feature_compare2

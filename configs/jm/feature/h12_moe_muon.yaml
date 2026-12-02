@@ -8,8 +8,16 @@ defaults:
 # learning_rate 10 (2^-10) inherited: Moonlight's update scale reuses AdamW's tuned LR and decay.
 
 trainer:
-  # FLOPs-matched as h12_moe (Muon adds no model FLOPs): 50_000 * 854_544_384 / 854_986_752 = 49_974 -> 49_970
+  # FLOPs-matched as h12_moe (Muon adds no model FLOPs): 50_000 * 854_654_976 / 855_097_344 = 49_974 -> 49_970
   n_steps: 49_970
+
+model:
+  encoder:
+    block_fn:
+      ff_layer_fn:
+        # aux-loss-free, as run aehw7ztb (moe.yaml's default, written out)
+        load_balancing_loss_factor: 0.0
+        expert_bias_update_rate: 0.001
 
 infrastructure:
   metric_logger:
@@ -23,3 +31,4 @@ infrastructure:
       - bs64
       - moe
       - muon
+      - feature_compare2

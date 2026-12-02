@@ -77,7 +77,8 @@ class AbstractDataset(IterableDataset):
         self.world_size = int(os.environ.get("WORLD_SIZE", "1"))
         self.rank = int(os.environ.get("RANK", "0"))
         self.rng = random.Random(seed)
-        self.sequence_length = sequence_length
+        # One token past the model input: the trainer feeds sample[:-1] and predicts sample[1:].
+        self.sample_length = sequence_length + 1
         self.tokenize_fn = tokenize_fn
         self.path = path
         self.split = split
@@ -101,8 +102,8 @@ class AbstractDataset(IterableDataset):
 
                 buffer.extend(sample)
 
-                if len(buffer) >= self.sequence_length:
-                    yield buffer[: self.sequence_length]
+                if len(buffer) >= self.sample_length:
+                    yield buffer[: self.sample_length]
                     buffer = []
         else:
             document_lengths: List[int] = []
@@ -111,11 +112,9 @@ class AbstractDataset(IterableDataset):
                 buffer.extend(tokens)
 
                 document_lengths.append(len(tokens))
-                if (
-                    sum(document_lengths) - max(document_lengths)
-                ) > self.sequence_length:
+                if (sum(document_lengths) - max(document_lengths)) > self.sample_length:
                     sample_start = self.rng.randint(0, len(buffer) - 1)
-                    sample_end = sample_start + self.sequence_length
+                    sample_end = sample_start + self.sample_length
                     input_ids = list(take_circular(buffer, sample_start, sample_end))
                     yield input_ids
                     buffer, document_lengths = [], []
@@ -153,7 +152,7 @@ class AbstractDataset(IterableDataset):
         # int32 is 4 bytes per token: 8192 x 1024 split over 4 ranks is 8 MiB per rank.
         samples = [np.asarray(sample, dtype=np.int32) for sample in stream]
         self._cached_samples = np.array(samples, dtype=np.int32).reshape(
-            -1, self.sequence_length
+            -1, self.sample_length
         )
         logger.info(
             f"Cached {len(self._cached_samples)} samples of the capped stream "

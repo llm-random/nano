@@ -26,6 +26,11 @@ trainer:
     # = checkpoint interval, so the last stable step is saved; keep n_steps a multiple of 10
     decay_steps: ${eval:'${trainer.n_steps} // 10'}
 
+  train_dataloader:
+    dataset:
+      # 123 before feature_compare2; seeds model init (main.py's torch.manual_seed) and train data order, not the eval set
+      seed: 2026
+
   checkpoint:
     save:
       type: nano
@@ -51,6 +56,7 @@ infrastructure:
       - qk_norm
       - bs64
       - baseline
+      - feature_compare2
 
   slurm:
     time: "04:00:00"

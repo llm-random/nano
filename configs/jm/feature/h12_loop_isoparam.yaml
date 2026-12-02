@@ -11,7 +11,7 @@ common:
     injection: none
 
 trainer:
-  # FLOPs-matched: 50_000 * 854_544_384 / 1_269_706_752 FLOPs/token (depth 20) = 33_651 -> 33_650
+  # FLOPs-matched: 50_000 * 854_654_976 / 1_269_891_072 FLOPs/token (mfu.py at s=1024; depth 20) = 33_651 -> 33_650
   n_steps: 33_650
 
 infrastructure:
@@ -26,3 +26,4 @@ infrastructure:
       - bs64
       - loop
       - loop_isoparam
+      - feature_compare2

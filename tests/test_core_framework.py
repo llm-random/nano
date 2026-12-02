@@ -547,7 +547,8 @@ def test_a_capped_stream_is_packed_once_and_replayed_from_memory(monkeypatch):
     monkeypatch.setattr(dataset, "get_infinite_sampler", read_again)
     second = [tuple(sequence) for sequence in dataset]
     assert len(first) == 5 and first == second, "the replay differs from the first pass"
-    assert dataset._cached_samples.nbytes == 5 * 16 * 4, "the cache is not int32"
+    # 16 + 1 tokens per sample: the packer adds the shifted target's last token
+    assert dataset._cached_samples.nbytes == 5 * 17 * 4, "the cache is not int32"
 
 
 # ---------------------------------------------------------------------------
