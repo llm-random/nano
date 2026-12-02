@@ -679,12 +679,12 @@ Maciej asked for the gated dense and the gated AME model at h12 one LR step eith
 2⁻⁸: is 2⁻⁸ still the best LR after all the changes since it was tuned? Four runs on LEM,
 one GPU each.
 
-| Config, `configs/ame_gate/` | LR | Cemetery branch | State (21:50) |
+| Config, `configs/ame_gate/` | LR | Cemetery branch | State (22:05) |
 |---|---|---|---|
-| `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | cloned and checked; not submitted |
-| `dense_h12_Aelem_sig_lr9` | 2⁻⁹ | `gate_dense_h12_Aelem_sig_lr9_v3_2026-12-02_21-41-36` | cloned and checked; not submitted |
-| `ame_h12_Aelem_sig_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | `gate_ame_h12_Aelem_sig_lr7_v4_2026-12-02_21-41-49` | cloned and checked; not submitted |
-| `ame_h12_Aelem_sig_lr9` | 2⁻⁹, banks 4 × 2⁻⁹ | `gate_ame_h12_Aelem_sig_lr9_v4_2026-12-02_21-42-05` | pushed; the clone failed on the file quota, twice |
+| `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | job 6490292, pending |
+| `dense_h12_Aelem_sig_lr9` | 2⁻⁹ | `gate_dense_h12_Aelem_sig_lr9_v3_2026-12-02_21-41-36` | job 6490293, pending |
+| `ame_h12_Aelem_sig_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | `gate_ame_h12_Aelem_sig_lr7_v4_2026-12-02_21-41-49` | job 6490294, pending |
+| `ame_h12_Aelem_sig_lr9` | 2⁻⁹, banks 4 × 2⁻⁹ | `gate_ame_h12_Aelem_sig_lr9_v4_2026-12-02_21-42-05` | pushed; the clone failed on the file quota, twice; waits for it |
 
 - **Configs** (`6b8314d2` on `ame_gate`):
   - `ame_h12_Aelem_sig.yaml` is `configs/standard/ame_h12.yaml` (AME v4, LEM) with the gate
@@ -693,8 +693,10 @@ one GPU each.
   - Each variant differs from its base only in the LR and the run's names. AME's banks stay
     at 4× the LR, so they move with it.
   - Tests in `tests/test_dense_gates.py` pin both, and the base against the screen arm.
-- **Not submitted yet:** LEM's login node stopped answering at 21:45, even at the TCP level,
-  just before the `sbatch`. A background probe waits for it.
+- **Submitted 22:04:** LEM's login node stopped answering at 21:45, even at the TCP level,
+  just before the `sbatch`, and answered again at 22:03. All three pend on the PLGrid GPU
+  cap (128 of 128). The project still held 1,044,775 files, so a job that starts before it
+  is under the soft limit dies at once; the AME 2⁻⁹ clone waits for that too.
 - **The 2⁻⁸ points:**
   - Dense: the 4-GPU gated run, job 6486668 (pending). 1 GPU tied 4 GPUs within 0.003.
   - AME: the screen's `Aelem_sig`, `f61hxi18` (`final_ce` 3.1211), on entropy. Entropy runs
