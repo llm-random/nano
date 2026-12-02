@@ -672,6 +672,16 @@ Maciej asked for both runs with the active parameters matched, on one LEM node e
   - Until the project is under 900,096 files (144,730 fewer) or its quota is raised, a team
     job that starts cannot create its Slurm log, and dies at once. That includes 6486668
     and 6486669.
+- **22:37: both started; h16 failed on the quota, h12 runs.** Correction to the line above:
+  a job gets new files only while others free some, so it is a lottery, not a sure death.
+  - Both created their Slurm logs at 22:37 (6486668 on r12-2, 6486669 on r12-3), then spent
+    18 min in setup: torchrun's first line came at 22:55.
+  - **h16 (6486669) failed at 22:55:23:** `[Errno 122] Disk quota exceeded: 'outputs'`,
+    Hydra's run directory, the first folder the job makes. About 1.2 GPU-h lost.
+    Resubmitted from the same clone as job 6490680 at 22:58; pending.
+  - **h12 (6486668)** made its `outputs` and `wandb` folders at 22:54–22:55 and is loading
+    data. It may still lose its final checkpoint, which needs new files. Its `final_ce` is
+    logged before the save.
 
 ### The LR check at h12 (Maciej, 2026-12-02)
 
