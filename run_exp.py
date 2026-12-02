@@ -193,7 +193,8 @@ def ConnectWithPassphrase(*args, **kwargs) -> Generator[Connection, None, None]:
         connection.close()
 
 
-def wait_for_job_id(connection, tmux_pane, tries: int = 3):
+# 60 x 0.5 s: sbatch on a busy login node can take several seconds.
+def wait_for_job_id(connection, tmux_pane, tries: int = 60):
     """
     Wait for a SLURM job ID to appear in the output of a tmux pane.
 
@@ -327,14 +328,12 @@ def submit_experiment(
                 )
                 job_id = wait_for_job_id(connection, experiment_branch_name)
                 print(f"Job ID: {job_id}")
+                # The session only ran sbatch; nothing reads it once the job ID is known.
                 connection.run(
-                    f'tmux send -t {experiment_branch_name}.0 "tail -f --retry slurm-{job_id}_0.out" ENTER'
+                    f"tmux kill-session -t ={experiment_branch_name}",
+                    hide=True,
+                    warn=True,
                 )
-                LOGLEVEL = os.environ.get("LOGLEVEL", "WARNING").upper()
-                if LOGLEVEL == "DEBUG":
-                    connection.run(
-                        f"tmux attach-session -t {experiment_branch_name}", pty=True
-                    )
             except Exception as e:
                 print("Exception while running an experiment: ", e)
 
