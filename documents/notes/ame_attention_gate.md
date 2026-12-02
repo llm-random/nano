@@ -695,11 +695,11 @@ Maciej asked for the gated dense and the gated AME model at h12 one LR step eith
 2⁻⁸: is 2⁻⁸ still the best LR after all the changes since it was tuned? Four runs on LEM,
 one GPU each.
 
-| Config, `configs/ame_gate/` | LR | Cemetery branch | State (22:05) |
+| Config, `configs/ame_gate/` | LR | Cemetery branch | State (23:20) |
 |---|---|---|---|
-| `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | job 6490292, pending |
-| `dense_h12_Aelem_sig_lr9` | 2⁻⁹ | `gate_dense_h12_Aelem_sig_lr9_v3_2026-12-02_21-41-36` | job 6490293, pending |
-| `ame_h12_Aelem_sig_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | `gate_ame_h12_Aelem_sig_lr7_v4_2026-12-02_21-41-49` | job 6490294, pending |
+| `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | job 6490292: failed at start, 23:14 |
+| `dense_h12_Aelem_sig_lr9` | 2⁻⁹ | `gate_dense_h12_Aelem_sig_lr9_v3_2026-12-02_21-41-36` | job 6490293: failed at start, 23:15 |
+| `ame_h12_Aelem_sig_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | `gate_ame_h12_Aelem_sig_lr7_v4_2026-12-02_21-41-49` | job 6490294: failed at start, 23:16 |
 | `ame_h12_Aelem_sig_lr9` | 2⁻⁹, banks 4 × 2⁻⁹ | `gate_ame_h12_Aelem_sig_lr9_v4_2026-12-02_21-42-05` | pushed; the clone failed on the file quota, twice; waits for it |
 
 - **Configs** (`6b8314d2` on `ame_gate`):
@@ -713,8 +713,12 @@ one GPU each.
   just before the `sbatch`, and answered again at 22:03. All three pend on the PLGrid GPU
   cap (128 of 128). The project still held 1,044,775 files, so a job that starts before it
   is under the soft limit dies at once; the AME 2⁻⁹ clone waits for that too.
+- **23:14–23:16: all three started and failed at once, on the file quota.** Each died at
+  0 s with no Slurm log (exit code 0:53): the project, still at 1,044,827 files, had no
+  freed file for the log. No GPU time was spent. They stay unsubmitted until the quota
+  frees or Maciej moves them (Helios starts jobs at once and has no file quota).
 - **The 2⁻⁸ points:**
-  - Dense: the 4-GPU gated run, job 6486668 (pending). 1 GPU tied 4 GPUs within 0.003.
+  - Dense: the 4-GPU gated run, job 6486668 (`2nzbq4bj`, running). 1 GPU tied 4 GPUs within 0.003.
   - AME: the screen's `Aelem_sig`, `f61hxi18` (`final_ce` 3.1211), on entropy. Entropy runs
     sit level with LEM or up to 0.016 behind, about what one LR step may change. A clean
     LEM triplet needs the base at 2⁻⁸ on LEM too, a fifth run (Maciej's call).
