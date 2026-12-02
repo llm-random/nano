@@ -67,5 +67,5 @@ infrastructure:
 
   slurm:
     time: "04:00:00"
-    gres: gpu:2
+    gres: gpu:4
     job-name: ${infrastructure.metric_logger.name}
