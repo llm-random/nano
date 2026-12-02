@@ -7,7 +7,11 @@ from typing import Callable, Optional
 import torch.nn.functional as F
 import torch.distributed as dist
 from torch.nn.attention import SDPBackend
-from torch.nn.attention.flex_attention import create_block_mask, flex_attention
+from torch.nn.attention.flex_attention import (
+    create_block_mask,
+    create_mask,
+    flex_attention,
+)
 
 # flex_attention's block size; document masking pads its input to a multiple of it.
 FLEX_BLOCK_SIZE = 128
@@ -641,14 +645,24 @@ _COMPILED_FLEX = None
 
 def _flex_attention(q, k, v, **kwargs):
     """flex_attention, compiled; bare, it materializes every score (origin/ame_improve)."""
-    # A compiled block lowers flex in its own graph; CPU can't compile flex with grads.
-    if torch.compiler.is_compiling() or not q.is_cuda:
+    # torch 2.11 flex has no CPU backward (or CPU compile with grads): SDPA on the dense mask instead.
+    if not q.is_cuda:
+        return _dense_mask_attention(q, k, v, **kwargs)
+    # A compiled block lowers flex in its own graph.
+    if torch.compiler.is_compiling():
         return flex_attention(q, k, v, **kwargs)
     global _COMPILED_FLEX
     if _COMPILED_FLEX is None:
         # dynamic=False: seq_len is fixed per run.
         _COMPILED_FLEX = torch.compile(flex_attention, dynamic=False)
     return _COMPILED_FLEX(q, k, v, **kwargs)
+
+
+def _dense_mask_attention(q, k, v, block_mask):
+    """flex_attention's output via SDPA, with block_mask's mask_mod evaluated at every (q, kv) pair."""
+    batch, heads, q_len, kv_len = block_mask.shape
+    mask = create_mask(block_mask.mask_mod, batch, heads, q_len, kv_len, q.device)
+    return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
 
 
 _COMPILED_BLOCK_MASK = None
