@@ -682,6 +682,12 @@ Maciej asked for both runs with the active parameters matched, on one LEM node e
   - **h12 (6486668)** made its `outputs` and `wandb` folders at 22:54–22:55 and is loading
     data. It may still lose its final checkpoint, which needs new files. Its `final_ce` is
     logged before the save.
+- **23:08: h12 start check passed** (`2nzbq4bj`, step 152):
+  - step-0 loss 11.1875, no non-finite loss;
+  - 0.855 s/step, as estimated, so it ends about 00:05;
+  - read gate mean 0.441 over the 12 layers at the step-100 eval.
+  - It leads the ungated dense h12 at the same LR (`m8iemgcw`, 1 GPU): −0.31 at step 100
+    and −0.56 at step 152, as the gate led on AME early.
 
 ### The LR check at h12 (Maciej, 2026-12-02)
 
@@ -752,6 +758,9 @@ Helios: four jobs, each one node of 4 GH200.
     +0.45 to +0.6 since. No spike: the largest rise above the running minimum is 0.19 (step
     35), against 0.22 in `euohd18e` (step 97). A new measurement, with an LR and a model
     unlike the reference's: no verdict before the end.
+  - **By step 1533 (23:08) the gap had closed:** +0.016 at step 1000, level at step 1533
+    (3.156 both). 2.127 s/step, so it ends about 02:45. The read gate mean fell from
+    0.530 (step 100) to 0.362.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy.
