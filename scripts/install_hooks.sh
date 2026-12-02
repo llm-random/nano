@@ -25,4 +25,4 @@ fi
 
 git config --local core.hooksPath .githooks
 echo "core.hooksPath -> $(git config --get core.hooksPath)"
-echo "Installed. The hook checks pixi.lock is v6 and runs black."
+echo "Installed. The hook checks pixi.lock is v7 and runs black."

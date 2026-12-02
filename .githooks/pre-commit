@@ -2,15 +2,10 @@
 
 exec 1>&2
 
-# pixi.lock is deliberately held at v6. The reason used to be that helios ran pixi
-# 0.67.1 and could not read v7; every cluster reads v7 now, so what is left is the
-# rewrite itself. `pixi run` without --frozen *re-solves* and rewrites the lock, ~12k
-# lines, with the pinned versions replaced and nothing in the diff saying so -- easy to
-# wave through in review, and it reaches the clusters.
-#
+# pixi.lock stays v7 (needs pixi >= 0.68; every cluster runs 0.85.0 since 2026-12-02); format bumps are deliberate.
 # Keep this in step with PINNED_LOCK_VERSION in tests/test_repo_hygiene.py.
-if [ -f pixi.lock ] && [ "$(head -n 1 pixi.lock)" != "version: 6" ]; then
-    echo "pixi.lock is not version 6 -- helios cannot read a v7 lock."
+if [ -f pixi.lock ] && [ "$(head -n 1 pixi.lock)" != "version: 7" ]; then
+    echo "pixi.lock is not version 7 -- a newer pixi rewrote the whole lock; format bumps are deliberate."
     echo "Run: git checkout -- pixi.lock"
     echo "Then bypass pixi for running things here: ./.pixi/envs/default/bin/python ..."
     exit 1

@@ -229,13 +229,12 @@ def test_no_dataloader_outruns_the_models_sequence_length():
 def test_pixi_lock_stays_at_the_pinned_version():
     """The lock changes only on purpose.
 
-    This used to say "helios cannot read v7". Every cluster now runs a pixi that reads
-    v7 -- helios and lem 0.83.0, entropy 0.77.0 -- so the format number is no longer the
-    danger, and requires-pixi is gone.
+    v7 needs pixi >= 0.68. Until 2026-12-02 the lock was v6 because the pixi that helios
+    and lem jobs ran predated v7; all clusters now run 0.85.0.
 
-    What remains is that `pixi run` without --frozen *re-solves* and rewrites the lock,
-    +6234/-6089 lines, with the pinned versions replaced and nothing in the diff saying
-    so. That is too large to review and it reaches the clusters. So the version is
+    A pixi that writes a newer format rewrites the whole lock on `pixi run` without
+    --frozen (v6 -> v7 was +6800/-6640 lines), which hides real version changes and
+    breaks clusters still on an older pixi. So the version is
     declared once, and changing it is deliberate: bump PINNED_LOCK_VERSION, regenerate,
     and verify the environment on every cluster before merging.
     """
@@ -657,7 +656,7 @@ def test_no_test_name_is_defined_twice_in_a_file():
 # The lock version is stated in two places that have to agree: .githooks/pre-commit and
 # test_pixi_lock_stays_at_the_pinned_version. Bumping it means regenerating the lock and
 # verifying the environment on every cluster, because the rewrite is a re-solve.
-PINNED_LOCK_VERSION = 6
+PINNED_LOCK_VERSION = 7
 
 
 def test_the_lock_constraint_is_stated_consistently():

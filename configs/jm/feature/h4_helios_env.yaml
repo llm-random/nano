@@ -1,0 +1,52 @@
+# helios smoke test of the torch 2.11 env (pixi.lock v7, pixi 0.85): dropless MoE h4 on 2 GH200s,
+# FSDP2 + compile, 200 steps with eval, in-loop downstream eval and a checkpoint save.
+defaults:
+  - /base_schema
+  - ../../_cluster@_here_: helios
+  - ../../_model/h_balanced@_here_: h4
+  - ../../_ff_layer@model.encoder.block_fn.ff_layer_fn: moe
+  - ../../_trainer@_here_: nano
+  - ../../_dataset@_here_: fineweb
+  - ../../_checkpoints@_here_: none
+  - ../../_misc@_here_: default
+  - ../../_downstream_eval@_here_: joint
+  - _self_
+
+common:
+  sequence_length: 1024
+  batch_size: 64
+
+trainer:
+  # micro 32 x 1024 per GPU
+  gradient_accumulation_steps: 1
+  n_steps: 200
+  learning_rate: 9
+
+  checkpoint:
+    save:
+      type: nano
+      # scratch dir, apart from the real runs' checkpoints/
+      path: ${oc.env:PROJECT_HOME_PATH,/net/storage/pr3/plgrid/plggllmeffi3/nano/pretraining}/${oc.env:USER}/checkpoints_test
+      interval: 100
+
+downstream_evaluator:
+  # small limit: checks the in-loop eval runs, not its scores
+  limit: 20
+  eval_interval: 100
+
+infrastructure:
+  metric_logger:
+    name: h4_helios_env
+    # no lr_tune/chinchilla tags: lr_plots and collect_checkpoints select runs by tag
+    tags:
+      - nano
+      - h4
+      - remote_test
+      - helios_env
+      - moe
+
+  slurm:
+    # FineWeb holdout indexing alone takes ~20 min on helios storage (z01lobj5 hit a 30-min limit)
+    time: "01:00:00"
+    gres: gpu:2
+    job-name: ${infrastructure.metric_logger.name}

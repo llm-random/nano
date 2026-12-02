@@ -41,22 +41,23 @@ def test_the_hook_does_not_route_through_pixi_run():
     )
 
 
-def test_the_hook_rejects_a_lock_that_is_not_v6(tmp_path):
-    """The thing it exists for: a v7 lock must not get committed."""
+@pytest.mark.parametrize("version", [6, 8])
+def test_the_hook_rejects_a_lock_that_is_not_v7(tmp_path, version):
+    """The thing it exists for: only a v7 lock gets committed."""
     work = tmp_path / "repo"
     work.mkdir()
-    (work / "pixi.lock").write_text("version: 7\nenvironments: {}\n")
+    (work / "pixi.lock").write_text(f"version: {version}\nenvironments: {{}}\n")
 
     result = _run_hook(str(work))
 
-    assert result.returncode != 0, "a v7 lock was accepted"
-    assert "not version 6" in result.stdout + result.stderr
+    assert result.returncode != 0, f"a v{version} lock was accepted"
+    assert "not version 7" in result.stdout + result.stderr
 
 
-def test_the_hook_accepts_a_v6_lock(tmp_path):
+def test_the_hook_accepts_a_v7_lock(tmp_path):
     work = tmp_path / "repo"
     work.mkdir()
-    (work / "pixi.lock").write_text("version: 6\nenvironments: {}\n")
+    (work / "pixi.lock").write_text("version: 7\nenvironments: {}\n")
     # no pixi env in the temp dir, so the formatting check should bow out cleanly
     result = _run_hook(str(work))
     assert result.returncode == 0, result.stdout + result.stderr
