@@ -730,6 +730,18 @@ Helios: four jobs, each one node of 4 GH200.
   - No maintenance is announced. The GPU partition was offline from 11-09 to 11-27 only.
 - **Data:** FineWeb from the `$SCRATCH` copy, refreshed 11-27 and trusted to about 12-25.
 - **Expected:** dense about 3.4 h, AME about 4 h, from their 4-GPU H100 runs.
+- **Dense 2⁻⁸ started at 22:03,** two minutes after the submit (27273439, `pwqbzk5k`, node
+  x1002c5s3b1n0). Start check at step 142, passed:
+  - FineWeb from `$SCRATCH`; 354,191,104 parameters, the matched count;
+  - step-0 loss 11.1875, no non-finite loss;
+  - read gate mean 0.530 over the 16 layers at the step-100 eval.
+  - **2.183 s/step** (median from step 10), 45% slower than the 4-GPU H100 runs on LEM
+    (~1.5). The run should take about 4.8 h, inside its 8 h limit.
+  - **It trails the ungated dense h16 at 2⁻⁹** (`euohd18e`, LEM) by +0.56 at step 142. The
+    gap opened between steps 20 and 40 (+0.03 to +0.44), during warmup, and has held at
+    +0.45 to +0.6 since. No spike: the largest rise above the running minimum is 0.19 (step
+    35), against 0.22 in `euohd18e` (step 97). A new measurement, with an LR and a model
+    unlike the reference's: no verdict before the end.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy.
