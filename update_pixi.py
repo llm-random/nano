@@ -64,10 +64,13 @@ def pack_remote_pixi(
         pack_dir = connection.run(f'echo "{pack_dir}"', hide=True).stdout.strip()
         tar = f"{pack_dir}/nano-env-{lock_hash}.tar"
         if not force and connection.run(f'test -f "{tar}"', hide=True, warn=True).ok:
-            print(f"Already packed: {tar}\nPass +force=true to rebuild it.")
-            if not wait:
+            print(f"Already packed: {tar}")
+            print(
+                "Nothing submitted (+force=true rebuilds it). Runs can use this pack now."
+            )
+            if slurm_config.get("dependency"):
                 print(
-                    "No pack job, so nothing to wait for: submit without a dependency."
+                    f"Unused: dependency={slurm_config['dependency']} (it applies to a pack job)."
                 )
             return
 
