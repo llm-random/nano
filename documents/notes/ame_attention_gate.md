@@ -658,6 +658,11 @@ Maciej asked for both runs with the active parameters matched, on one LEM node e
   the hard limit. The grace ends about 20:43 today.
   - If the project is still over the soft limit then, a job that starts later dies at once.
   - One that ends later loses its final checkpoint, but not its `final_ce`.
+- **21:24: still pending,** on the same cap (128 of 128). Slurm now plans both for 12-03 03:10.
+  - The grace has run out: 1,044,034 files, grace `none`.
+  - A file still could be made: a test file in the h16 clone (project 649) was created and
+    removed without error. The expired grace does not block new files, for now, so the
+    paragraph above did not come true at 20:43.
 
 ## Implementation plan
 
