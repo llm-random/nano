@@ -800,14 +800,14 @@ one GPU each.
       Lustre client's I/O wait), in state `I`;
     - they read 10-50 KB/s through memory maps (`rchar` flat, `read_bytes` rising);
     - the GPU sat at 0% (121 W) and ran one 4 s step every ~25 s.
-- **Results (12-03 19:15):**
+- **Results (12-03 19:15; dense rows updated 23:55):**
 
   | Model + gate | LR | W&B | Cluster | State | Steps | `final_ce` | Last-500 paired gap |
   |---|---|---|---|---|---:|---:|---|
-  | dense | 2⁻⁶ | `3zlmp3vn` | LEM | edge-rule run (6495762), running | | | |
+  | dense | 2⁻⁶ | `3zlmp3vn` | LEM | edge-rule run (6495762), running; blew up at step 1104 | 1680 so far | | +0.33 vs 2⁻⁷ at steps 1600-1649 |
   | dense | 2⁻⁷ | `mn4us9qy` | LEM | finished | 3815 | **3.0283** | −0.037 vs ungated 2⁻⁸ (`m8iemgcw`, 3.0664); −0.092 vs 2⁻⁹ |
   | dense | 2⁻⁸ | `2nzbq4bj` | LEM | blew up at step 833 (4 GPUs) | 3815 | 3.1729 | +0.120 vs ungated 2⁻⁸ |
-  | dense | 2⁻⁸ | `j2f7vqhz` | LEM | rerun (6494620), running | | | |
+  | dense | 2⁻⁸ | `j2f7vqhz` | LEM | rerun (6494620), finished 23:46 | 3815 | 3.0605 | +0.031 vs 2⁻⁷; −0.006 vs ungated 2⁻⁸; −0.060 vs 2⁻⁹ |
   | dense | 2⁻⁹ | `wob2kyj6` | LEM | finished | 3815 | 3.1211 | +0.054 vs ungated 2⁻⁸ |
   | AME | 2⁻⁷ | `w2rs12pi` | LEM | TIMEOUT | 3559 | | +0.020 vs gated 2⁻⁸ (`f61hxi18`), steps 3060-3559 |
   | AME | 2⁻⁸ | `f61hxi18` | entropy | finished | 3815 | 3.1211 | −0.029 vs the screen's ungated control (`pl7uweqs`, entropy) |
@@ -817,11 +817,18 @@ one GPU each.
     at 80-94% of training. The 2⁻⁷ gap shrank as the LR decayed (+0.028 over steps
     2628-3127, +0.020 over 3060-3559). The 2⁻⁸ run is on entropy, where runs sit level with
     LEM or up to 0.016 behind; on LEM it would likely lead by as much or more.
-  - **Dense: 2⁻⁷ is the best so far,** stable (gradient norm at most 0.51 after step 100, no
-    spike), and 0.092 ahead of 2⁻⁹. Whether it beats 2⁻⁸ waits for the rerun.
-  - Its −0.037 against the ungated model mixes the gate with the LR step, as at h16. The
-    ungated dense h12 ran at 2⁻⁷ only in the 11-06 sweep (`6ldjhbyd`), on the recipe of
-    that time, where 2⁻⁸ was best ([stage_1_report.md](archive/stage_1_report.md)).
+  - **Dense: 2⁻⁷ is the best LR, now inside the grid (23:55).** It is stable (gradient norm
+    at most 0.51 after step 100, no spike) and leads its neighbours on both sides:
+    - 2⁻⁸ (the rerun `j2f7vqhz`, stable: gradient norm at most 0.71, no spike) trails it by
+      0.031. 2⁻⁸ leads early (−0.44 over the first quarter) and falls behind from the
+      third (+0.006, then +0.028 in the last quarter).
+    - 2⁻⁶ blew up at step 1104 (below).
+  - **At the same LR the gate ties the ungated model:** 2⁻⁸ gated against ungated is −0.006
+    over the last 500 steps, inside the ±0.022 band. The −0.037 of 2⁻⁷ comes with the LR
+    step, as at h16 (2⁻⁹ tied there, −0.003). The ungated dense h12 ran at 2⁻⁷ only in the
+    11-06 sweep (`6ldjhbyd`), on the recipe of that time, where 2⁻⁸ was best
+    ([stage_1_report.md](archive/stage_1_report.md)). Whether the gate is what makes 2⁻⁷
+    pay off is open until the ungated model runs at 2⁻⁷ on today's recipe.
 - **The edge rule (Maciej, 12-03): a grid whose best LR is on its edge gets one more run, one
   step past that edge,** until the best LR has a worse neighbour on both sides. Dense h12's
   best, 2⁻⁷, is the top of its grid, so 2⁻⁶ follows; AME h12's 2⁻⁸ is already inside.
@@ -837,6 +844,14 @@ one GPU each.
     2⁻⁷ at the same steps: 6.406 both at step 100, 5.938 against 6.000 at 153. Both trail
     2⁻⁸ this early (5.594 at step 100), as 2⁻⁷ did before it finished best. Training ends
     about 02:08, inside its 08:05 limit.
+  - **It blew up at step 1104 (seen 23:50):**
+    - it already trailed 2⁻⁷ by 0.11-0.20 from step ~300 (50-step means);
+    - from step 1104 the loss jumped from about 3.56 to 6.1 (50-step mean 6.13 over steps
+      1100-1149), with a gradient norm of 7.81 at step 1113;
+    - it is recovering, still +0.33 behind 2⁻⁷ over steps 1600-1649.
+  - **So the dense h12 grid is closed at 2⁻⁷:** worse neighbours on both sides, and no 2⁻⁵.
+    The run goes on to its end for its `final_ce`. The 4-GPU 2⁻⁸ run, after its step-833
+    blow-up, still ended 0.126 behind its rerun.
 
 ### The LR check at h16, on Helios (Maciej, 2026-12-02)
 
