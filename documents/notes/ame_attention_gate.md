@@ -828,7 +828,15 @@ Helios: four jobs, each one node of 4 GH200.
       checkpoint; heartbeat warnings 06:08-06:14 mark the stalls.
     - AME 2⁻⁹ logged `final_ce`, saved its model checkpoint at 08:58, then exited with
       code 1.
-  - The gated dense 2⁻⁹ point is LEM job 6493099, pending.
+  - The gated dense 2⁻⁹ point is LEM job 6493099 (`41hy3cnn`), running since 12-03 12:13.
+- **One step further up: dense 2⁻⁷ on entropy (Maciej, 12-03):** 2⁻⁸ beat 2⁻¹⁰, so 2⁻⁷ tells
+  whether the best LR lies above 2⁻⁸.
+  - Config `dense_h16_Aelem_sig_4gpu_entropy_lr7` (`0598f605`): the gated dense 4-GPU LEM
+    config at 2⁻⁷ on 4 of h100a's H100s, checkpoint on `/storage_nvme_3`; a test pins it.
+  - Submitted 12:55 as job 51237, pending (branch
+    `gate_dense_h16_Aelem_sig_lr7_v3_4gpu_entropy_2026-12-03_12-54-49`, key from stdin).
+    Entropy budget: 44,940 of 100,000 GPU-min used; this run needs about 850.
+  - The triplet spans three clusters: 2⁻⁸ and 2⁻¹⁰ on Helios, 2⁻⁹ on LEM, 2⁻⁷ on entropy.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy.
