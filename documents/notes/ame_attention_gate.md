@@ -702,6 +702,11 @@ Maciej asked for both runs with the active parameters matched, on one LEM node e
   work again. The h16 resubmission 6490680 had died at its start at 02:40 (no Slurm log), so
   it went in again at 10:58 as job 6493099.
 
+- **12-03 12:13: h16 started again (6493099, `41hy3cnn`, r14-3); start check passed at step
+  299 (12:45):** step-0 loss 11.1875, no non-finite loss, 1.576 s/step (the ungated twin
+  1.529), read gate mean 0.489 at step 100. It leads the ungated dense h16 at the same LR
+  (`euohd18e`): −0.34 at step 100, −0.13 at step 299. It ends about 16:10.
+
 ### The LR check at h12 (Maciej, 2026-12-02)
 
 Maciej asked for the gated dense and the gated AME model at h12 one LR step either side of
@@ -737,6 +742,11 @@ one GPU each.
     They end about 16:30.
   - Against the gated 2⁻⁸ run (`2nzbq4bj`) at the same step: 2⁻⁷ trails, +0.91 at step 100
     and +1.03 at 132, a slower start, not a spike; 2⁻⁹ leads a little, −0.03 and −0.09.
+  - **AME start checks passed at step ~127 (12:45):** step-0 loss 11.1875, no non-finite
+    loss, 3.98 and 3.99 s/step (expected ~3.95), read gate mean 0.575 (2⁻⁷) and 0.507
+    (2⁻⁹) at step 100. They end about 17:00.
+  - Against the screen's gated 2⁻⁸ run (`f61hxi18`, entropy) at the same step: 2⁻⁷ trails,
+    +1.00 at step 100 and +0.88 at 125; 2⁻⁹ leads, −0.09 and −0.13.
 - **The 2⁻⁸ points:**
   - Dense: the 4-GPU gated run, job 6486668 (`2nzbq4bj`, done; blew up at step 833). 1 GPU tied 4 GPUs within 0.003.
   - AME: the screen's `Aelem_sig`, `f61hxi18` (`final_ce` 3.1211), on entropy. Entropy runs
