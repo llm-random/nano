@@ -688,6 +688,19 @@ Maciej asked for both runs with the active parameters matched, on one LEM node e
   - read gate mean 0.441 over the 12 layers at the step-100 eval.
   - It leads the ungated dense h12 at the same LR (`m8iemgcw`, 1 GPU): −0.31 at step 100
     and −0.56 at step 152, as the gate led on AME early.
+- **h12 result (6486668, `2nzbq4bj`): it blew up at step 833, and ends behind.**
+  - The gradient norm doubled about every 3 steps from step 815 (0.08 to 0.83 at step
+    830), then reached 25 at step 833: loss 17.5, clip factor 0.04. LR 0.0035, the 2⁻⁸
+    peak on its cosine decay. The read gates show no jump around it (layer 0: 0.490 at
+    step 800, 0.476 at 900).
+  - It recovered only in part: 6.69 at step 1000, 4.06 at 1500.
+  - Before the blow-up it led the ungated run by up to 0.44 (step 200).
+  - `final_ce` 3.1729 against 3.0664; last-500 paired gap +0.120. One run.
+  - It trained to the end and logged `final_ce`, then failed saving its checkpoint on the file
+    quota (`[Errno 122] Disk quota exceeded: 'checkpoint'`, 00:02). No checkpoint.
+- **12-03 overnight:** the project fell to 757,259 files, under the soft limit; new files
+  work again. The h16 resubmission 6490680 had died at its start at 02:40 (no Slurm log), so
+  it went in again at 10:58 as job 6493099.
 
 ### The LR check at h12 (Maciej, 2026-12-02)
 
@@ -695,12 +708,12 @@ Maciej asked for the gated dense and the gated AME model at h12 one LR step eith
 2⁻⁸: is 2⁻⁸ still the best LR after all the changes since it was tuned? Four runs on LEM,
 one GPU each.
 
-| Config, `configs/ame_gate/` | LR | Cemetery branch | State (23:20) |
+| Config, `configs/ame_gate/` | LR | Cemetery branch | State (12-03 11:00) |
 |---|---|---|---|
-| `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | job 6490292: failed at start, 23:14 |
-| `dense_h12_Aelem_sig_lr9` | 2⁻⁹ | `gate_dense_h12_Aelem_sig_lr9_v3_2026-12-02_21-41-36` | job 6490293: failed at start, 23:15 |
-| `ame_h12_Aelem_sig_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | `gate_ame_h12_Aelem_sig_lr7_v4_2026-12-02_21-41-49` | job 6490294: failed at start, 23:16 |
-| `ame_h12_Aelem_sig_lr9` | 2⁻⁹, banks 4 × 2⁻⁹ | `gate_ame_h12_Aelem_sig_lr9_v4_2026-12-02_21-42-05` | pushed; the clone failed on the file quota, twice; waits for it |
+| `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | 6490292 failed at start (quota); resubmitted 12-03 as 6493100, pending |
+| `dense_h12_Aelem_sig_lr9` | 2⁻⁹ | `gate_dense_h12_Aelem_sig_lr9_v3_2026-12-02_21-41-36` | 6490293 failed at start (quota); resubmitted 12-03 as 6493101, pending |
+| `ame_h12_Aelem_sig_lr7` | 2⁻⁷, banks 4 × 2⁻⁷ | `gate_ame_h12_Aelem_sig_lr7_v4_2026-12-02_21-41-49` | 6490294 failed at start (quota); resubmitted 12-03 as 6493102, pending |
+| `ame_h12_Aelem_sig_lr9` | 2⁻⁹, banks 4 × 2⁻⁹ | `gate_ame_h12_Aelem_sig_lr9_v4_2026-12-02_21-42-05` | cloned 12-03 once the quota freed; job 6493108, pending |
 
 - **Configs** (`6b8314d2` on `ame_gate`):
   - `ame_h12_Aelem_sig.yaml` is `configs/standard/ame_h12.yaml` (AME v4, LEM) with the gate
@@ -765,6 +778,23 @@ Helios: four jobs, each one node of 4 GH200.
   - **By step 1533 (23:08) the gap had closed:** +0.016 at step 1000, level at step 1533
     (3.156 both). 2.127 s/step, so it ends about 02:45. The read gate mean fell from
     0.530 (step 100) to 0.362.
+- **Results, 12-03 11:00 (three of four):**
+
+  | Run | W&B | State | `final_ce` | Last 500 | s/step | Last-500 paired gap |
+  |---|---|---|---:|---:|---:|---|
+  | dense 2⁻⁸ | `pwqbzk5k` | finished 02:55 | 2.8008 | 2.7620 | 2.130 | −0.041 vs ungated 2⁻⁹ (`euohd18e`, LEM); −0.094 vs gated 2⁻¹⁰ |
+  | dense 2⁻¹⁰ | `0zduqfn2` | crashed after its last step | 2.8984 | 2.8563 | 2.008 | +0.054 vs ungated 2⁻⁹ |
+  | AME 2⁻⁹ | `763tfgy7` | crashed after its last step | 2.9268 | 2.8791 | 2.458 | +0.076 vs gated 2⁻⁸ (`apwaw6a9`, entropy) |
+  | AME 2⁻⁷ | none yet | unknown | | | | |
+
+  - **AME 2⁻⁹ blew up early:** +4.31 above its running minimum at step 148, near the LR
+    peak, as two SiLU arms did at h16. Its gap mixes the LR with that episode's cost.
+  - Neither dense run spiked (largest rises 0.25 at step 161 and 0.16).
+  - **"Crashed" came after `final_ce`:** both runs logged all 7630 steps and `final_ce`,
+    then ended without W&B's clean finish, within their 8 h limit (5.16 and 6.02 h). The
+    Slurm logs will say why, probably the checkpoint save. Helios's login host has not
+    answered since about 10:50, even at the TCP level.
+  - The gated dense 2⁻⁹ point is LEM job 6493099, pending.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy.
