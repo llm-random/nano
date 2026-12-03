@@ -1009,3 +1009,27 @@ def test_an_lr_check_config_is_its_base_but_for_the_lr(variant, lrs):
     assert job_gpu_count(cfg) == job_gpu_count(base_cfg) == (1 if h12 else 4)
     assert cfg.infrastructure.server == ("lem" if h12 else "helios")
     check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
+
+
+def test_the_entropy_dense_h16_lr7_config_is_the_lem_one_but_for_the_lr_and_cluster():
+    """The h16 LR check one step further up (Maciej, 2026-12-03): 2^-7 on entropy. Model,
+    data and training are the gated dense 4-GPU LEM config's, but for the LR and where
+    the final checkpoint goes."""
+    cfg = _compose("ame_gate", "dense_h16_Aelem_sig_4gpu_entropy_lr7")
+    a = OmegaConf.to_container(cfg, resolve=False)
+    b = OmegaConf.to_container(
+        _compose("ame_gate", "dense_h16_Aelem_sig_4gpu"), resolve=False
+    )
+    assert a["common"] == b["common"]
+    assert a["model"] == b["model"]
+    assert {**a["trainer"], "learning_rate": None, "checkpoint": None} == {
+        **b["trainer"],
+        "learning_rate": None,
+        "checkpoint": None,
+    }
+    assert (a["trainer"]["learning_rate"], b["trainer"]["learning_rate"]) == (7, 9)
+    assert a["trainer"]["checkpoint"]["save"]["path"].startswith("/storage_nvme_3/")
+    assert cfg.infrastructure.server == "entropy"
+    assert cfg.infrastructure.slurm.gres == "gpu:h100:4"
+    assert job_gpu_count(cfg) == 4
+    check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
