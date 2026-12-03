@@ -785,7 +785,7 @@ Helios: four jobs, each one node of 4 GH200.
   | dense 2⁻⁸ | `pwqbzk5k` | finished 02:55 | 2.8008 | 2.7620 | 2.130 | −0.041 vs ungated 2⁻⁹ (`euohd18e`, LEM); −0.094 vs gated 2⁻¹⁰ |
   | dense 2⁻¹⁰ | `0zduqfn2` | Slurm FAILED 08:01, after its last step and `final_ce` | 2.8984 | 2.8563 | 2.008 | +0.054 vs ungated 2⁻⁹ |
   | AME 2⁻⁹ | `763tfgy7` | Slurm FAILED 09:13, after its last step and `final_ce` | 2.9268 | 2.8791 | 2.458 | +0.076 vs gated 2⁻⁸ (`apwaw6a9`, entropy) |
-  | AME 2⁻⁷ | none | Slurm FAILED 02:25, after 45 min, before W&B | | | | |
+  | AME 2⁻⁷ | none | FAILED at its start (02:17, I/O error on pr3); rerun 12:21 as 27295552, pending | | | | |
 
   - **AME 2⁻⁹ blew up early:** +4.31 above its running minimum at step 148, near the LR
     peak, as two SiLU arms did at h16. Its gap mixes the LR with that episode's cost.
@@ -799,8 +799,14 @@ Helios: four jobs, each one node of 4 GH200.
     on pr3. Both runs took about an hour to reach W&B (02:39, 02:57), so pr3 was slow
     from about 01:40; the end-of-run checkpoint write is the likely failure. Their
     `final_ce` stands.
-  - **AME 2⁻⁷ (27273441) failed at 02:25** after 45 min, before it reached W&B. Its log is
-    on pr3 and unreadable. It reruns when pr3 reads again; a probe checks every 15 min.
+  - **12:20: pr3 reads and writes again,** and the logs give the reasons:
+    - AME 2⁻⁷ (27273441) died at its start, 02:17: `[Errno 5] Input/output error:
+      'outputs'`, Hydra's run folder. The storage, not the experiment. Resubmitted from
+      the same clone at 12:21 as job 27295552.
+    - dense 2⁻¹⁰ logged `final_ce` at 07:48, then exited with code 1 and saved no
+      checkpoint; heartbeat warnings 06:08-06:14 mark the stalls.
+    - AME 2⁻⁹ logged `final_ce`, saved its model checkpoint at 08:58, then exited with
+      code 1.
   - The gated dense 2⁻⁹ point is LEM job 6493099, pending.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
