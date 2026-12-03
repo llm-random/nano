@@ -1,0 +1,33 @@
+# h16_Aelem_sig.yaml (the h16 screen's arm on entropy, W&B apwaw6a9) at LR 2^-7, one step
+# above AME h16's 2^-8: the h16 LR check (Maciej, 2026-12-02) on the cluster of its 2^-8
+# point. Its Helios twin, ame_h16_Aelem_sig_4gpu_helios_lr7.yaml, died at its start twice
+# on Helios's group storage; Maciej moved it here on 2026-12-03. The banks stay at 4x the
+# LR, so they move with it, to 4 x 2^-7. Only the LR, the final checkpoint's folder and
+# the run's names differ from the base (tests/test_dense_gates.py). One submit = 1 run.
+defaults:
+  - h16_Aelem_sig
+  - _self_
+
+trainer:
+  learning_rate: 7 # LR = 2^-7; banks at 4 x 2^-7 (the base's bank_lr_ratio 4)
+  checkpoint:
+    save:
+      # a folder of its own: the base's is the 2^-8 run's
+      path: /storage_nvme_3/mstefaniak/ame_gate_h16/Aelem_sig_lr7
+
+infrastructure:
+  slurm:
+    job-name: gate_h16_Aelem_sig_lr7
+  metric_logger:
+    name: gate_h16_Aelem_sig_lr7
+    tags:
+      - ame
+      - h16
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v4
+      - bank_lr4
+      - bank_std1e4
+      - dff_matched
+      - 4gpu
+      - lr7

@@ -28,7 +28,8 @@ What these tests guard, beyond "the gated layer runs":
 - **the LR checks:** the gated AME config on LEM is the standard AME h12 config but
   for the gate and the FF width; the Helios h16 bases train exactly as their LEM or
   entropy twins; and each LR variant (h12 on LEM, h16 on Helios, dense and AME) is its
-  base but for the LR.
+  base but for the LR. The h16 2^-7 points on entropy are their base but for the LR and
+  where the final checkpoint goes.
 
 Elsewhere: the options through build_attention in tests/test_attention_registry.py;
 init isolation in tests/test_init_rng.py (`SWITCHES`); a gated dense stack through
@@ -1032,4 +1033,43 @@ def test_the_entropy_dense_h16_lr7_config_is_the_lem_one_but_for_the_lr_and_clus
     assert cfg.infrastructure.server == "entropy"
     assert cfg.infrastructure.slurm.gres == "gpu:h100:4"
     assert job_gpu_count(cfg) == 4
+    check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
+
+
+def test_the_entropy_ame_h16_lr7_config_is_the_screen_arm_but_for_the_lr():
+    """The AME h16 LR check's 2^-7 point, moved from Helios to entropy (Maciej,
+    2026-12-03): the screen arm h16_Aelem_sig (2^-8, entropy) one LR step up, with a
+    checkpoint folder of its own. It trains as its Helios twin would have."""
+    cfg, base_cfg = _compose("ame_gate", "h16_Aelem_sig_lr7"), _compose(
+        "ame_gate", "h16_Aelem_sig"
+    )
+    a = OmegaConf.to_container(cfg, resolve=False)
+    b = OmegaConf.to_container(base_cfg, resolve=False)
+    assert set(_differences(a, b)) == {
+        "trainer.learning_rate",
+        "trainer.checkpoint.save.path",
+        "infrastructure.slurm.job-name",
+        "infrastructure.metric_logger.name",
+        "infrastructure.metric_logger.tags",
+    }
+    assert (b["trainer"]["learning_rate"], a["trainer"]["learning_rate"]) == (8, 7)
+    path, base_path = (c["trainer"]["checkpoint"]["save"]["path"] for c in (a, b))
+    assert path.startswith("/storage_nvme_3/") and path != base_path
+    logger, base_logger = (c["infrastructure"]["metric_logger"] for c in (a, b))
+    assert logger["name"] == base_logger["name"].removesuffix("_lr8") + "_lr7"
+    assert logger["tags"] == base_logger["tags"] + ["lr7"]
+    slurm, base_slurm = (c["infrastructure"]["slurm"] for c in (a, b))
+    assert slurm["job-name"] == f"{base_slurm['job-name']}_lr7"
+    helios = OmegaConf.to_container(
+        _compose("ame_gate", "ame_h16_Aelem_sig_4gpu_helios_lr7"), resolve=False
+    )
+    assert a["common"] == helios["common"]
+    assert a["model"] == helios["model"]
+    assert {**a["trainer"], "checkpoint": None} == {
+        **helios["trainer"],
+        "checkpoint": None,
+    }
+    assert cfg.infrastructure.server == "entropy"
+    assert cfg.infrastructure.slurm.gres == "gpu:h100:4"
+    assert job_gpu_count(cfg) == job_gpu_count(base_cfg) == 4
     check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
