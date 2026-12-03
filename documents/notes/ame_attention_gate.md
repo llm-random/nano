@@ -730,8 +730,15 @@ one GPU each.
   0 s with no Slurm log (exit code 0:53): the project, still at 1,044,827 files, had no
   freed file for the log. No GPU time was spent. They stay unsubmitted until the quota
   frees or Maciej moves them (Helios starts jobs at once and has no file quota).
+- **12-03 12:09-12:14: all four started on LEM** (W&B: dense 2⁻⁷ `mn4us9qy`, dense 2⁻⁹
+  `wob2kyj6`, AME 2⁻⁷ `w2rs12pi`, AME 2⁻⁹ `cdjiw2xs`).
+  - **Dense start checks passed at step ~133 (12:44):** step-0 loss 11.1875, no non-finite
+    loss, 3.47 and 3.45 s/step (expected ~3.46), read gate mean 0.496 and 0.481 at step 100.
+    They end about 16:30.
+  - Against the gated 2⁻⁸ run (`2nzbq4bj`) at the same step: 2⁻⁷ trails, +0.91 at step 100
+    and +1.03 at 132, a slower start, not a spike; 2⁻⁹ leads a little, −0.03 and −0.09.
 - **The 2⁻⁸ points:**
-  - Dense: the 4-GPU gated run, job 6486668 (`2nzbq4bj`, running). 1 GPU tied 4 GPUs within 0.003.
+  - Dense: the 4-GPU gated run, job 6486668 (`2nzbq4bj`, done; blew up at step 833). 1 GPU tied 4 GPUs within 0.003.
   - AME: the screen's `Aelem_sig`, `f61hxi18` (`final_ce` 3.1211), on entropy. Entropy runs
     sit level with LEM or up to 0.016 behind, about what one LR step may change. A clean
     LEM triplet needs the base at 2⁻⁸ on LEM too, a fifth run (Maciej's call).
