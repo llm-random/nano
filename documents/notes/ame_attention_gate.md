@@ -783,17 +783,24 @@ Helios: four jobs, each one node of 4 GH200.
   | Run | W&B | State | `final_ce` | Last 500 | s/step | Last-500 paired gap |
   |---|---|---|---:|---:|---:|---|
   | dense 2⁻⁸ | `pwqbzk5k` | finished 02:55 | 2.8008 | 2.7620 | 2.130 | −0.041 vs ungated 2⁻⁹ (`euohd18e`, LEM); −0.094 vs gated 2⁻¹⁰ |
-  | dense 2⁻¹⁰ | `0zduqfn2` | crashed after its last step | 2.8984 | 2.8563 | 2.008 | +0.054 vs ungated 2⁻⁹ |
-  | AME 2⁻⁹ | `763tfgy7` | crashed after its last step | 2.9268 | 2.8791 | 2.458 | +0.076 vs gated 2⁻⁸ (`apwaw6a9`, entropy) |
-  | AME 2⁻⁷ | none yet | unknown | | | | |
+  | dense 2⁻¹⁰ | `0zduqfn2` | Slurm FAILED 08:01, after its last step and `final_ce` | 2.8984 | 2.8563 | 2.008 | +0.054 vs ungated 2⁻⁹ |
+  | AME 2⁻⁹ | `763tfgy7` | Slurm FAILED 09:13, after its last step and `final_ce` | 2.9268 | 2.8791 | 2.458 | +0.076 vs gated 2⁻⁸ (`apwaw6a9`, entropy) |
+  | AME 2⁻⁷ | none | Slurm FAILED 02:25, after 45 min, before W&B | | | | |
 
   - **AME 2⁻⁹ blew up early:** +4.31 above its running minimum at step 148, near the LR
     peak, as two SiLU arms did at h16. Its gap mixes the LR with that episode's cost.
   - Neither dense run spiked (largest rises 0.25 at step 161 and 0.16).
   - **"Crashed" came after `final_ce`:** both runs logged all 7630 steps and `final_ce`,
-    then ended without W&B's clean finish, within their 8 h limit (5.16 and 6.02 h). The
-    Slurm logs will say why, probably the checkpoint save. Helios's login host has not
-    answered since about 10:50, even at the TCP level.
+    then ended without W&B's clean finish, within their 8 h limit. Slurm (12:15): 27273440
+    ran 01:40-08:01 and 27273442 ran 01:56-09:13, both FAILED with exit code 1.
+  - **Helios's group storage (pr3) is failing:** at 12:16 reading their Slurm logs gave
+    `Input/output error` and `Cannot send after transport endpoint shutdown`. That is why
+    commands there hung from about 10:50. The clones, the logs and the pixi env all live
+    on pr3. Both runs took about an hour to reach W&B (02:39, 02:57), so pr3 was slow
+    from about 01:40; the end-of-run checkpoint write is the likely failure. Their
+    `final_ce` stands.
+  - **AME 2⁻⁷ (27273441) failed at 02:25** after 45 min, before it reached W&B. Its log is
+    on pr3 and unreadable. It reruns when pr3 reads again; a probe checks every 15 min.
   - The gated dense 2⁻⁹ point is LEM job 6493099, pending.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
