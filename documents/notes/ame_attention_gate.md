@@ -785,7 +785,7 @@ Helios: four jobs, each one node of 4 GH200.
   | dense 2⁻⁸ | `pwqbzk5k` | finished 02:55 | 2.8008 | 2.7620 | 2.130 | −0.041 vs ungated 2⁻⁹ (`euohd18e`, LEM); −0.094 vs gated 2⁻¹⁰ |
   | dense 2⁻¹⁰ | `0zduqfn2` | Slurm FAILED 08:01, after its last step and `final_ce` | 2.8984 | 2.8563 | 2.008 | +0.054 vs ungated 2⁻⁹ |
   | AME 2⁻⁹ | `763tfgy7` | Slurm FAILED 09:13, after its last step and `final_ce` | 2.9268 | 2.8791 | 2.458 | +0.076 vs gated 2⁻⁸ (`apwaw6a9`, entropy) |
-  | AME 2⁻⁷ | none | FAILED at its start (02:17, I/O error on pr3); rerun 12:21 as 27295552, pending | | | | |
+  | AME 2⁻⁷ | none | FAILED at its start twice: 27273441 (02:17, I/O error on pr3) and the rerun 27295552 (12:29-12:41, log unreadable: pr3 down again) | | | | |
 
   - **AME 2⁻⁹ blew up early:** +4.31 above its running minimum at step 148, near the LR
     peak, as two SiLU arms did at h16. Its gap mixes the LR with that episode's cost.
@@ -803,6 +803,10 @@ Helios: four jobs, each one node of 4 GH200.
     - AME 2⁻⁷ (27273441) died at its start, 02:17: `[Errno 5] Input/output error:
       'outputs'`, Hydra's run folder. The storage, not the experiment. Resubmitted from
       the same clone at 12:21 as job 27295552.
+    - **The rerun failed too:** 27295552 ran 12:29-12:41 (12 min 52 s, exit code 1), before
+      W&B. At 12:43 its log could not be read: `Cannot send after transport endpoint
+      shutdown`, pr3 down again. Not resubmitted: Maciej chooses between Helios, once its
+      storage holds, and entropy, where its 2⁻⁸ point `apwaw6a9` ran.
     - dense 2⁻¹⁰ logged `final_ce` at 07:48, then exited with code 1 and saved no
       checkpoint; heartbeat warnings 06:08-06:14 mark the stalls.
     - AME 2⁻⁹ logged `final_ce`, saved its model checkpoint at 08:58, then exited with
