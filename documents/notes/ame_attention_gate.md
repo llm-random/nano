@@ -752,6 +752,14 @@ one GPU each.
   - AME: the screen's `Aelem_sig`, `f61hxi18` (`final_ce` 3.1211), on entropy. Entropy runs
     sit level with LEM or up to 0.016 behind, about what one LR step may change. A clean
     LEM triplet needs the base at 2⁻⁸ on LEM too, a fifth run (Maciej's call).
+- **Dense 2⁻⁸ again, on 1 GPU (Maciej, 12-03):** the 4-GPU run blew up at step 833, so the
+  dense check had no usable 2⁻⁸ point, while 2⁻⁷ trained without a spike (gradient norm at
+  most 0.51 after step 100, by step 2763). The rerun is the base `dense_h12_Aelem_sig` as it
+  stands: the 4-GPU run's data, init and recipe, another reduction order.
+  - Submitted 15:44 as LEM job 6494620 (branch
+    `gate_dense_h12_Aelem_sig_lr8_v3_2026-12-03_15-42-24`, key from stdin). Clone checked:
+    255 files, no live secret line, the expected `#SBATCH` lines.
+  - It pairs with the 2⁻⁷ and 2⁻⁹ runs: LEM, 1 GPU, same seed.
 
 ### The LR check at h16, on Helios (Maciej, 2026-12-02)
 
@@ -837,11 +845,25 @@ Helios: four jobs, each one node of 4 GH200.
     `gate_dense_h16_Aelem_sig_lr7_v3_4gpu_entropy_2026-12-03_12-54-49`, key from stdin).
     Entropy budget: 44,940 of 100,000 GPU-min used; this run needs about 850.
   - The triplet spans three clusters: 2⁻⁸ and 2⁻¹⁰ on Helios, 2⁻⁹ on LEM, 2⁻⁷ on entropy.
+  - **Queue (15:23):** h100a had one GPU free. Slurm puts the start at 12-04 06:47, when
+    another user's 4-GPU job reaches its 4-day limit. `sbatch --test-only` gave the same
+    start for 456 GB or 300 GB and a 6 h or 4.5 h limit, so the GPUs bind, not memory
+    (the h16 screen's 4-GPU runs peaked at 245–318 GB of RAM).
+- **AME 2⁻⁷ moved to entropy (Maciej, 12-03):** next to its 2⁻⁸ point `apwaw6a9`, on the
+  same hardware.
+  - Config `h16_Aelem_sig_lr7` (`f8add26a`): the screen arm `h16_Aelem_sig` at 2⁻⁷, banks
+    at 4 × 2⁻⁷, its final checkpoint in a folder of its own on `/storage_nvme_3`. A test
+    pins it to the screen arm but for the LR, and to its Helios twin's training.
+  - Submitted 15:44 as job 51297 (branch `gate_h16_Aelem_sig_lr7_2026-12-03_15-42-43`, key
+    from stdin). Clone checked: 256 files, no live secret line, the expected `#SBATCH`
+    lines.
+  - It queues behind the dense 2⁻⁷ job 51237: h100a frees one 4-GPU slot at a time. The
+    two runs need about 850 + 1,000 GPU-min of the entropy budget.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
-  - dense: job 6486669, on LEM, still pending and exposed to LEM's file quota;
-  - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy.
-  - Helios's GH200s are also other hardware. A clean triplet needs the two bases run on
-    Helios: two more 4-GPU jobs, configs ready (Maciej's call).
+  - dense: job 6493099 (`41hy3cnn`), on LEM, running since 12-03 12:13;
+  - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy, where its 2⁻⁷ point now runs too.
+  - Helios's GH200s are also other hardware. Same-cluster pairs: dense 2⁻⁸ and 2⁻¹⁰ on
+    Helios; AME 2⁻⁷ and 2⁻⁸ on entropy, once 51297 has run.
 
 ## Implementation plan
 
