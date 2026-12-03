@@ -804,6 +804,7 @@ one GPU each.
 
   | Model + gate | LR | W&B | Cluster | State | Steps | `final_ce` | Last-500 paired gap |
   |---|---|---|---|---|---:|---:|---|
+  | dense | 2⁻⁶ | `3zlmp3vn` | LEM | edge-rule run (6495762), running | | | |
   | dense | 2⁻⁷ | `mn4us9qy` | LEM | finished | 3815 | **3.0283** | −0.037 vs ungated 2⁻⁸ (`m8iemgcw`, 3.0664); −0.092 vs 2⁻⁹ |
   | dense | 2⁻⁸ | `2nzbq4bj` | LEM | blew up at step 833 (4 GPUs) | 3815 | 3.1729 | +0.120 vs ungated 2⁻⁸ |
   | dense | 2⁻⁸ | `j2f7vqhz` | LEM | rerun (6494620), running | | | |
@@ -831,6 +832,11 @@ one GPU each.
     `gate_dense_h12_Aelem_sig_lr6_v3_2026-12-03_19-58-11`, key from stdin). Clone checked:
     256 files, no live secret line, the expected `#SBATCH` lines.
   - It pairs with 2⁻⁷ (`mn4us9qy`): LEM, 1 GPU, same seed. If 2⁻⁶ wins, 2⁻⁵ follows.
+  - **Started 22:05** on r18-7 (W&B `3zlmp3vn`). **Start check passed at step 153 (22:20):**
+    step-0 loss 11.1875, no non-finite loss, 3.451 s/step, read gate mean 0.536. Level with
+    2⁻⁷ at the same steps: 6.406 both at step 100, 5.938 against 6.000 at 153. Both trail
+    2⁻⁸ this early (5.594 at step 100), as 2⁻⁷ did before it finished best. Training ends
+    about 02:08, inside its 08:05 limit.
 
 ### The LR check at h16, on Helios (Maciej, 2026-12-02)
 
