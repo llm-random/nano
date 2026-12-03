@@ -788,10 +788,11 @@ one GPU each.
     3815. They have no `final_ce` and no checkpoint: the configs save only at the end
     (`interval: -1`), and the trainer does not catch Slurm's time-limit signal. A user
     cannot raise a time limit on LEM (`scontrol update`: "Access/permission denied").
-  - **The cause is LEM's Lustre (pd03),** seen at 18:46 on r10-2 (AME 2⁻⁷):
+  - **The cause is LEM's Lustre, read by the data loader** (FineWeb is on `/lustre/pd01`),
+    seen at 18:46 on r10-2 (AME 2⁻⁷):
     - each of the two data-loader workers had a thread waiting in `cl_sync_io_wait` (the
       Lustre client's I/O wait), in state `I`;
-    - they read 10-50 KB/s, page-ins of the memory-mapped FineWeb files;
+    - they read 10-50 KB/s through memory maps (`rchar` flat, `read_bytes` rising);
     - the GPU sat at 0% (121 W) and ran one 4 s step every ~25 s.
 - **Results (12-03 19:15):**
 
