@@ -706,6 +706,14 @@ Maciej asked for both runs with the active parameters matched, on one LEM node e
   299 (12:45):** step-0 loss 11.1875, no non-finite loss, 1.576 s/step (the ungated twin
   1.529), read gate mean 0.489 at step 100. It leads the ungated dense h16 at the same LR
   (`euohd18e`): −0.34 at step 100, −0.13 at step 299. It ends about 16:10.
+- **h16 result (6493099, `41hy3cnn`): a tie with the ungated run at the same LR.**
+  - `final_ce` 2.8408 against 2.8428 (−0.0020); last-500 paired gap −0.0034.
+  - No spike (no rise of 0.1 over the previous 50 steps' median after step 100), no
+    non-finite loss; gradient norm at most 0.92 after step 100 (step 114).
+  - Slurm COMPLETED 17:43 after 5 h 29 min, 1.5 h late: LEM stalled from 15:55 to 17:40 (see
+    [the LR check at h12](#the-lr-check-at-h12-maciej-2026-12-02)). 1.577 s/step of compute.
+  - The gated run at 2⁻⁸ (`pwqbzk5k`, Helios) beats it: last-500 paired gap +0.037,
+    `final_ce` +0.040 ([the LR check at h16](#the-lr-check-at-h16-on-helios-maciej-2026-12-02)).
 
 ### The LR check at h12 (Maciej, 2026-12-02)
 
@@ -760,6 +768,18 @@ one GPU each.
     `gate_dense_h12_Aelem_sig_lr8_v3_2026-12-03_15-42-24`, key from stdin). Clone checked:
     255 files, no live secret line, the expected `#SBATCH` lines.
   - It pairs with the 2⁻⁷ and 2⁻⁹ runs: LEM, 1 GPU, same seed.
+  - 17:46: pending on priority; Slurm plans its start for 12-04 01:03.
+- **12-03 15:55-17:40: LEM stalled all five running jobs at once,** on five nodes (the four
+  h12 runs and the h16 run above).
+  - Wall time per step rose from 3.5 s to 13-46 s (means over 100 steps), from single steps
+    that hung 2-4 min. The logged `step_time` stayed flat (3.47 s dense, 3.98 s AME), so the
+    GPUs were not slower: the time went outside the step, to something the nodes share
+    (storage or network).
+  - W&B's internal log shows upload retries in that window (`file_stream`: EOF, broken pipe,
+    16:08-16:28).
+  - From about 17:40 the runs are back at their normal pace. At 17:50 the dense runs were at
+    step ~3590 of 3815 (training ends ~18:05) and the AME runs at ~3120 (~18:40). Their 7 h
+    limits end at 19:09-19:12.
 
 ### The LR check at h16, on Helios (Maciej, 2026-12-02)
 
@@ -836,7 +856,25 @@ Helios: four jobs, each one node of 4 GH200.
       checkpoint; heartbeat warnings 06:08-06:14 mark the stalls.
     - AME 2⁻⁹ logged `final_ce`, saved its model checkpoint at 08:58, then exited with
       code 1.
-  - The gated dense 2⁻⁹ point is LEM job 6493099 (`41hy3cnn`), running since 12-03 12:13.
+  - The gated dense 2⁻⁹ point is LEM job 6493099 (`41hy3cnn`): finished 12-03 17:43,
+    `final_ce` 2.8408.
+- **Dense h16 with the gate, by LR (12-03 17:50):** 2⁻⁸ is the best of three.
+
+  | LR | Run | Cluster | `final_ce` | Last-500 paired gap vs 2⁻⁸ |
+  |---|---|---|---:|---:|
+  | 2⁻⁸ | `pwqbzk5k` | Helios | 2.8008 | 0 |
+  | 2⁻⁹ | `41hy3cnn` | LEM | 2.8408 | +0.037 |
+  | 2⁻¹⁰ | `0zduqfn2` | Helios | 2.8984 | +0.094 |
+
+  - Against the ungated dense h16 at its tuned 2⁻⁹ (`euohd18e`, 2.8428), the gate at 2⁻⁸
+    gains 0.041 (paired) and at 2⁻⁹ ties (−0.003). 2⁻⁷ on entropy (below) tells whether the
+    gated optimum lies higher still.
+  - That −0.041 mixes the gate with the LR step. The ungated model at 2⁻⁸ ran only before
+    QK-norm and the shift, and was unstable (`ezzyvpn8`: 102 spike steps, `final_ce` 3.4346,
+    [standard_model_improvements.md](standard_model_improvements.md)). The current ungated
+    recipe at 2⁻⁸ has not run, so whether the gate or the recipe made 2⁻⁸ trainable is open.
+  - The pairs cross clusters (Helios GH200, LEM H100) at the same seed and GPU count: the
+    batches match, the hardware does not.
 - **One step further up: dense 2⁻⁷ on entropy (Maciej, 12-03):** 2⁻⁸ beat 2⁻¹⁰, so 2⁻⁷ tells
   whether the best LR lies above 2⁻⁸.
   - Config `dense_h16_Aelem_sig_4gpu_entropy_lr7` (`0598f605`): the gated dense 4-GPU LEM
@@ -860,7 +898,7 @@ Helios: four jobs, each one node of 4 GH200.
   - It queues behind the dense 2⁻⁷ job 51237: h100a frees one 4-GPU slot at a time. The
     two runs need about 850 + 1,000 GPU-min of the entropy budget.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
-  - dense: job 6493099 (`41hy3cnn`), on LEM, running since 12-03 12:13;
+  - dense: job 6493099 (`41hy3cnn`, `final_ce` 2.8408), on LEM;
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy, where its 2⁻⁷ point now runs too.
   - Helios's GH200s are also other hardware. Same-cluster pairs: dense 2⁻⁸ and 2⁻¹⁰ on
     Helios; AME 2⁻⁷ and 2⁻⁸ on entropy, once 51297 has run.
