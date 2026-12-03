@@ -770,6 +770,12 @@ one GPU each.
   - It pairs with the 2⁻⁷ and 2⁻⁹ runs: LEM, 1 GPU, same seed.
   - 17:46: pending on priority; Slurm plans its start for 12-04 01:03.
   - **Started 12-03 18:54** on r14-7, two hours before Slurm's forecast; in setup at 19:16.
+  - Setup took an hour, the data index 49 min of it (19:06-19:55, on the stalled Lustre);
+    training from 19:57 (W&B `j2f7vqhz`).
+  - **Start check passed at step 158 (20:07):** step-0 loss 11.1875, no non-finite loss,
+    3.455 s/step (3.76 s wall with the evals), read gate mean 0.452 at step 100 (the 4-GPU
+    run 0.441). Level with the 4-GPU 2⁻⁸ run at the same steps: 5.594 both at step 100,
+    4.844 against 4.906 at 158. Training ends about 23:56, inside its 01:54 limit.
 - **12-03 15:55-17:40: LEM stalled all five running jobs at once,** on five nodes (the four
   h12 runs and the h16 run above).
   - Wall time per step rose from 3.5 s to 13-46 s (means over 100 steps), from single steps
@@ -800,7 +806,7 @@ one GPU each.
   |---|---|---|---|---|---:|---:|---|
   | dense | 2⁻⁷ | `mn4us9qy` | LEM | finished | 3815 | **3.0283** | −0.037 vs ungated 2⁻⁸ (`m8iemgcw`, 3.0664); −0.092 vs 2⁻⁹ |
   | dense | 2⁻⁸ | `2nzbq4bj` | LEM | blew up at step 833 (4 GPUs) | 3815 | 3.1729 | +0.120 vs ungated 2⁻⁸ |
-  | dense | 2⁻⁸ | 6494620 | LEM | rerun, in setup | | | |
+  | dense | 2⁻⁸ | `j2f7vqhz` | LEM | rerun (6494620), running | | | |
   | dense | 2⁻⁹ | `wob2kyj6` | LEM | finished | 3815 | 3.1211 | +0.054 vs ungated 2⁻⁸ |
   | AME | 2⁻⁷ | `w2rs12pi` | LEM | TIMEOUT | 3559 | | +0.020 vs gated 2⁻⁸ (`f61hxi18`), steps 3060-3559 |
   | AME | 2⁻⁸ | `f61hxi18` | entropy | finished | 3815 | 3.1211 | −0.029 vs the screen's ungated control (`pl7uweqs`, entropy) |
