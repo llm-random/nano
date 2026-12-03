@@ -769,6 +769,7 @@ one GPU each.
     255 files, no live secret line, the expected `#SBATCH` lines.
   - It pairs with the 2⁻⁷ and 2⁻⁹ runs: LEM, 1 GPU, same seed.
   - 17:46: pending on priority; Slurm plans its start for 12-04 01:03.
+  - **Started 12-03 18:54** on r14-7, two hours before Slurm's forecast; in setup at 19:16.
 - **12-03 15:55-17:40: LEM stalled all five running jobs at once,** on five nodes (the four
   h12 runs and the h16 run above).
   - Wall time per step rose from 3.5 s to 13-46 s (means over 100 steps), from single steps
@@ -780,6 +781,39 @@ one GPU each.
   - From about 17:40 the runs are back at their normal pace. At 17:50 the dense runs were at
     step ~3590 of 3815 (training ends ~18:05) and the AME runs at ~3120 (~18:40). Their 7 h
     limits end at 19:09-19:12.
+- **17:50 onwards: the stall came back, and the AME runs hit their limit.**
+  - 13-25 s/step again from about 17:50. The dense runs logged their last step at 18:34 and
+    `final_ce`, and ended COMPLETED at 18:43.
+  - Both AME runs ended TIMEOUT at 19:12:36 (7 h), at steps 3559 (2⁻⁷) and 3578 (2⁻⁹) of
+    3815. They have no `final_ce` and no checkpoint: the configs save only at the end
+    (`interval: -1`), and the trainer does not catch Slurm's time-limit signal. A user
+    cannot raise a time limit on LEM (`scontrol update`: "Access/permission denied").
+  - **The cause is LEM's Lustre (pd03),** seen at 18:46 on r10-2 (AME 2⁻⁷):
+    - each of the two data-loader workers had a thread waiting in `cl_sync_io_wait` (the
+      Lustre client's I/O wait), in state `I`;
+    - they read 10-50 KB/s, page-ins of the memory-mapped FineWeb files;
+    - the GPU sat at 0% (121 W) and ran one 4 s step every ~25 s.
+- **Results (12-03 19:15):**
+
+  | Model + gate | LR | W&B | Cluster | State | Steps | `final_ce` | Last-500 paired gap |
+  |---|---|---|---|---|---:|---:|---|
+  | dense | 2⁻⁷ | `mn4us9qy` | LEM | finished | 3815 | **3.0283** | −0.037 vs ungated 2⁻⁸ (`m8iemgcw`, 3.0664); −0.092 vs 2⁻⁹ |
+  | dense | 2⁻⁸ | `2nzbq4bj` | LEM | blew up at step 833 (4 GPUs) | 3815 | 3.1729 | +0.120 vs ungated 2⁻⁸ |
+  | dense | 2⁻⁸ | 6494620 | LEM | rerun, in setup | | | |
+  | dense | 2⁻⁹ | `wob2kyj6` | LEM | finished | 3815 | 3.1211 | +0.054 vs ungated 2⁻⁸ |
+  | AME | 2⁻⁷ | `w2rs12pi` | LEM | TIMEOUT | 3559 | | +0.020 vs gated 2⁻⁸ (`f61hxi18`), steps 3060-3559 |
+  | AME | 2⁻⁸ | `f61hxi18` | entropy | finished | 3815 | 3.1211 | −0.029 vs the screen's ungated control (`pl7uweqs`, entropy) |
+  | AME | 2⁻⁹ | `cdjiw2xs` | LEM | TIMEOUT | 3578 | | +0.044 vs gated 2⁻⁸, steps 3079-3578 |
+
+  - **AME: 2⁻⁸ stays the best LR.** Both neighbours trail it over the last 500 common steps,
+    at 80-94% of training. The 2⁻⁷ gap shrank as the LR decayed (+0.028 over steps
+    2628-3127, +0.020 over 3060-3559). The 2⁻⁸ run is on entropy, where runs sit level with
+    LEM or up to 0.016 behind; on LEM it would likely lead by as much or more.
+  - **Dense: 2⁻⁷ is the best so far,** stable (gradient norm at most 0.51 after step 100, no
+    spike), and 0.092 ahead of 2⁻⁹. Whether it beats 2⁻⁸ waits for the rerun.
+  - Its −0.037 against the ungated model mixes the gate with the LR step, as at h16. The
+    ungated dense h12 ran at 2⁻⁷ only in the 11-06 sweep (`6ldjhbyd`), on the recipe of
+    that time, where 2⁻⁸ was best ([stage_1_report.md](archive/stage_1_report.md)).
 
 ### The LR check at h16, on Helios (Maciej, 2026-12-02)
 
