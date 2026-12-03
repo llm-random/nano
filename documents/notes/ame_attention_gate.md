@@ -815,6 +815,16 @@ one GPU each.
   - Its −0.037 against the ungated model mixes the gate with the LR step, as at h16. The
     ungated dense h12 ran at 2⁻⁷ only in the 11-06 sweep (`6ldjhbyd`), on the recipe of
     that time, where 2⁻⁸ was best ([stage_1_report.md](archive/stage_1_report.md)).
+- **The edge rule (Maciej, 12-03): a grid whose best LR is on its edge gets one more run, one
+  step past that edge,** until the best LR has a worse neighbour on both sides. Dense h12's
+  best, 2⁻⁷, is the top of its grid, so 2⁻⁶ follows; AME h12's 2⁻⁸ is already inside.
+  - Config `dense_h12_Aelem_sig_lr6` (`53207b9c`): the base at 2⁻⁶, with a 10 h limit instead
+    of 7 h, for the stall above. A test pins it to the base but for the LR, the names and
+    the limit.
+  - Submitted 19:59 as LEM job 6495762 (branch
+    `gate_dense_h12_Aelem_sig_lr6_v3_2026-12-03_19-58-11`, key from stdin). Clone checked:
+    256 files, no live secret line, the expected `#SBATCH` lines.
+  - It pairs with 2⁻⁷ (`mn4us9qy`): LEM, 1 GPU, same seed. If 2⁻⁶ wins, 2⁻⁵ follows.
 
 ### The LR check at h16, on Helios (Maciej, 2026-12-02)
 
@@ -937,6 +947,9 @@ Helios: four jobs, each one node of 4 GH200.
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy, where its 2⁻⁷ point now runs too.
   - Helios's GH200s are also other hardware. Same-cluster pairs: dense 2⁻⁸ and 2⁻¹⁰ on
     Helios; AME 2⁻⁷ and 2⁻⁸ on entropy, once 51297 has run.
+- **The edge rule (Maciej, 12-03; [the h12 check](#the-lr-check-at-h12-maciej-2026-12-02)):**
+  both h16 grids have their best LR at the top, 2⁻⁸, so the 2⁻⁷ runs (dense 51237, AME
+  51297) are the step past the edge. If 2⁻⁷ wins either, 2⁻⁶ follows on entropy.
 
 ## Implementation plan
 
