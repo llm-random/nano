@@ -917,7 +917,8 @@ def test_matched_gated_dense_has_the_standard_dense_models_active_parameters(h):
 # the entropy screen's h12_Aelem_sig.yaml is there. At h16 on Helios, one node of 4
 # GPUs each, around dense's 2^-9 and AME's 2^-8: the Helios bases are the LEM gated
 # dense 4-GPU config and the entropy screen arm, on another cluster. Each LR variant is
-# its base but for the LR.
+# its base but for the LR; an edge-rule variant, one step past a grid edge, may also have
+# a longer time limit.
 
 # variant -> (base, the base's LR, the variant's LR), as n in 2^-n
 LR_VARIANTS = {
@@ -938,7 +939,14 @@ LR_VARIANTS = {
         f"ame_h16_Aelem_sig_4gpu_helios_lr{n}": ("ame_h16_Aelem_sig_4gpu_helios", 8, n)
         for n in (7, 9)
     },
+    # The edge rule (Maciej, 2026-12-03): a grid whose best LR is on its edge gets one
+    # more step past that edge. The gated dense h12 model did best at 2^-7, the top.
+    "dense_h12_Aelem_sig_lr6": ("dense_h12_Aelem_sig", 8, 6),
 }
+# Edge-rule variants: one step past a grid edge, so two from the base. On LEM they get a
+# 10 h limit instead of 7 h: on 12-03 its Lustre stalled the data loader for hours and
+# two 7 h runs of the LR check ended TIMEOUT before their final_ce.
+EDGE_VARIANTS = {"dense_h12_Aelem_sig_lr6"}
 # A Helios base -> the config whose model, data and training it copies.
 HELIOS_BASES = {
     "dense_h16_Aelem_sig_4gpu_helios": "dense_h16_Aelem_sig_4gpu",  # LEM
@@ -990,7 +998,8 @@ def test_the_gated_ame_h12_config_on_lem_is_the_standard_one_but_for_the_gate():
 @pytest.mark.parametrize("variant, lrs", LR_VARIANTS.items())
 def test_an_lr_check_config_is_its_base_but_for_the_lr(variant, lrs):
     base, base_n, n = lrs
-    assert abs(n - base_n) == 1, "one LR step"
+    edge = variant in EDGE_VARIANTS
+    assert abs(n - base_n) == (2 if edge else 1), "one LR step, or two past an edge"
     cfg, base_cfg = _compose("ame_gate", variant), _compose("ame_gate", base)
     a = OmegaConf.to_container(cfg, resolve=False)
     b = OmegaConf.to_container(base_cfg, resolve=False)
@@ -999,7 +1008,13 @@ def test_an_lr_check_config_is_its_base_but_for_the_lr(variant, lrs):
         "infrastructure.slurm.job-name",
         "infrastructure.metric_logger.name",
         "infrastructure.metric_logger.tags",
-    }
+    } | ({"infrastructure.slurm.time"} if edge else set())
+    if edge:
+        times = (
+            b["infrastructure"]["slurm"]["time"],
+            a["infrastructure"]["slurm"]["time"],
+        )
+        assert times == ("0-07:00:00", "0-10:00:00")
     assert (b["trainer"]["learning_rate"], a["trainer"]["learning_rate"]) == (base_n, n)
     logger, base_logger = (c["infrastructure"]["metric_logger"] for c in (a, b))
     assert logger["name"] == base_logger["name"].replace(f"_lr{base_n}_", f"_lr{n}_")
