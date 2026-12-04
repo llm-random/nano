@@ -981,6 +981,17 @@ Helios: four jobs, each one node of 4 GH200.
     lines.
   - It queues behind the dense 2⁻⁷ job 51237: h100a frees one 4-GPU slot at a time. The
     two runs need about 850 + 1,000 GPU-min of the entropy budget.
+  - **Started 12-04 06:48** on h100a next to the dense 2⁻⁷ run (W&B `gyfu6879`). **Start
+    check passed at step 180 (06:58):**
+    - step-0 loss 11.1875, no non-finite loss, no spike;
+    - gradient norm at most 0.51 after step 100; the largest rise above the running minimum
+      is 0.13 at step 21. It is past step 148, where 2⁻⁹ blew up near the LR peak.
+    - 1.769 s/step (`apwaw6a9` 1.779; 1.91 s wall with the evals), read gate mean 0.537 at
+      step 100.
+    - Like the other 2⁻⁷ runs, it trails the lower LR this early: 5.000 against 2⁻⁸'s 4.719
+      at step 180.
+    - Training ends about 10:55, inside its 12:48 limit. Sharing the node left the dense run
+      at its pace (1.478 s/step).
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6493099 (`41hy3cnn`, `final_ce` 2.8408), on LEM;
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy, where its 2⁻⁷ point now runs too.
