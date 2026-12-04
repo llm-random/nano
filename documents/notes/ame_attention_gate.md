@@ -800,11 +800,11 @@ one GPU each.
       Lustre client's I/O wait), in state `I`;
     - they read 10-50 KB/s through memory maps (`rchar` flat, `read_bytes` rising);
     - the GPU sat at 0% (121 W) and ran one 4 s step every ~25 s.
-- **Results (12-03 19:15; dense rows updated 23:55):**
+- **Results (12-03 19:15; dense rows updated 12-04 02:55):**
 
   | Model + gate | LR | W&B | Cluster | State | Steps | `final_ce` | Last-500 paired gap |
   |---|---|---|---|---|---:|---:|---|
-  | dense | 2⁻⁶ | `3zlmp3vn` | LEM | edge-rule run (6495762), running; blew up at step 1104 | 1680 so far | | +0.33 vs 2⁻⁷ at steps 1600-1649 |
+  | dense | 2⁻⁶ | `3zlmp3vn` | LEM | edge-rule run (6495762), finished 02:52; blew up at step 1104 | 3815 | 3.1006 | +0.080 vs 2⁻⁷; +0.049 vs 2⁻⁸ |
   | dense | 2⁻⁷ | `mn4us9qy` | LEM | finished | 3815 | **3.0283** | −0.037 vs ungated 2⁻⁸ (`m8iemgcw`, 3.0664); −0.092 vs 2⁻⁹ |
   | dense | 2⁻⁸ | `2nzbq4bj` | LEM | blew up at step 833 (4 GPUs) | 3815 | 3.1729 | +0.120 vs ungated 2⁻⁸ |
   | dense | 2⁻⁸ | `j2f7vqhz` | LEM | rerun (6494620), finished 23:46 | 3815 | 3.0605 | +0.031 vs 2⁻⁷; −0.006 vs ungated 2⁻⁸; −0.060 vs 2⁻⁹ |
@@ -850,8 +850,10 @@ one GPU each.
       1100-1149), with a gradient norm of 7.81 at step 1113;
     - it is recovering, still +0.33 behind 2⁻⁷ over steps 1600-1649.
   - **So the dense h12 grid is closed at 2⁻⁷:** worse neighbours on both sides, and no 2⁻⁵.
-    The run goes on to its end for its `final_ce`. The 4-GPU 2⁻⁸ run, after its step-833
-    blow-up, still ended 0.126 behind its rerun.
+    The 4-GPU 2⁻⁸ run, after its step-833 blow-up, still ended 0.126 behind its rerun.
+  - **Finished 12-04 02:52** (Slurm COMPLETED, W&B finished), 44 min after the estimate:
+    `final_ce` 3.1006. Over the last 500 steps it trails 2⁻⁷ by 0.080 and 2⁻⁸ by 0.049.
+    Every point of the grid has ended, so the close stands.
 
 ### The LR check at h16, on Helios (Maciej, 2026-12-02)
 
