@@ -29,7 +29,8 @@ What these tests guard, beyond "the gated layer runs":
   for the gate and the FF width; the Helios h16 bases train exactly as their LEM or
   entropy twins; and each LR variant (h12 on LEM, h16 on Helios, dense and AME) is its
   base but for the LR. The h16 2^-7 points on entropy are their base but for the LR and
-  where the final checkpoint goes.
+  where the final checkpoint goes, and the dense h16 2^-6 point (the edge rule) is the
+  2^-7 one but for the same.
 
 Elsewhere: the options through build_attention in tests/test_attention_registry.py;
 init isolation in tests/test_init_rng.py (`SWITCHES`); a gated dense stack through
@@ -1048,6 +1049,37 @@ def test_the_entropy_dense_h16_lr7_config_is_the_lem_one_but_for_the_lr_and_clus
     assert cfg.infrastructure.server == "entropy"
     assert cfg.infrastructure.slurm.gres == "gpu:h100:4"
     assert job_gpu_count(cfg) == 4
+    check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
+
+
+def test_the_entropy_dense_h16_lr6_config_is_the_lr7_one_but_for_the_lr():
+    """The edge rule at h16 (Maciej, 2026-12-03): the gated dense model did best at 2^-7,
+    the top of its grid, so 2^-6 follows on the 2^-7 run's cluster, GPUs and seed, with a
+    checkpoint folder of its own."""
+    cfg, base_cfg = (
+        _compose("ame_gate", "dense_h16_Aelem_sig_4gpu_entropy_lr6"),
+        _compose("ame_gate", "dense_h16_Aelem_sig_4gpu_entropy_lr7"),
+    )
+    a = OmegaConf.to_container(cfg, resolve=False)
+    b = OmegaConf.to_container(base_cfg, resolve=False)
+    assert set(_differences(a, b)) == {
+        "trainer.learning_rate",
+        "trainer.checkpoint.save.path",
+        "infrastructure.slurm.job-name",
+        "infrastructure.metric_logger.name",
+        "infrastructure.metric_logger.tags",
+    }
+    assert (b["trainer"]["learning_rate"], a["trainer"]["learning_rate"]) == (7, 6)
+    path, base_path = (c["trainer"]["checkpoint"]["save"]["path"] for c in (a, b))
+    assert path.startswith("/storage_nvme_3/") and path != base_path
+    logger, base_logger = (c["infrastructure"]["metric_logger"] for c in (a, b))
+    assert logger["name"] == base_logger["name"].replace("_lr7_", "_lr6_")
+    assert logger["tags"] == base_logger["tags"][:-1] + ["lr6"]
+    slurm, base_slurm = (c["infrastructure"]["slurm"] for c in (a, b))
+    assert slurm["job-name"] == base_slurm["job-name"].removesuffix("_lr7") + "_lr6"
+    assert cfg.infrastructure.server == "entropy"
+    assert cfg.infrastructure.slurm.gres == "gpu:h100:4"
+    assert job_gpu_count(cfg) == job_gpu_count(base_cfg) == 4
     check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
 
 
