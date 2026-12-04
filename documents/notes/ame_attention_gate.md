@@ -961,6 +961,16 @@ Helios: four jobs, each one node of 4 GH200.
     another user's 4-GPU job reaches its 4-day limit. `sbatch --test-only` gave the same
     start for 456 GB or 300 GB and a 6 h or 4.5 h limit, so the GPUs bind, not memory
     (the h16 screen's 4-GPU runs peaked at 245–318 GB of RAM).
+  - **Started 12-04 04:34** on h100a, two hours before Slurm's forecast (W&B `doma3i9b`).
+    **Start check passed at step 188 (04:44):**
+    - step-0 loss 11.1875, no non-finite loss, no spike after step 100;
+    - gradient norm at most 0.49 after step 100; the largest rise above the running minimum
+      is 0.34 at step 30, in warmup (`pwqbzk5k` 0.19 at step 35);
+    - 1.472 s/step (1.65 s wall with the evals), read gate mean 0.544 at step 100 (`pwqbzk5k`
+      0.530).
+    - Like 2⁻⁷ at h12, it trails the lower LR this early: 6.344 against 2⁻⁸'s 6.250 at step
+      100, 5.656 against 5.438 at 188.
+    - Training ends about 08:08, inside its 10:34 limit.
 - **AME 2⁻⁷ moved to entropy (Maciej, 12-03):** next to its 2⁻⁸ point `apwaw6a9`, on the
   same hardware.
   - Config `h16_Aelem_sig_lr7` (`f8add26a`): the screen arm `h16_Aelem_sig` at 2⁻⁷, banks
