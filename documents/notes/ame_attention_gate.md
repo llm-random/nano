@@ -1000,6 +1000,11 @@ Helios: four jobs, each one node of 4 GH200.
     - Entropy budget: 46,051 of 100,000 GPU-min used; this run needs about 850. With the AME
       2⁻⁷ run it fills my 8-GPU cap there.
     - It pairs with 2⁻⁷ (`doma3i9b`): entropy, 4 GPUs, same seed. If 2⁻⁶ wins, 2⁻⁵ follows.
+    - **Started 08:46** on h100a next to the AME 2⁻⁷ run (W&B `rtag0aeg`). **Start check
+      passed at step 153 (08:55):** step-0 loss 11.1875, no non-finite loss, no spike,
+      gradient norm at most 0.31 after step 100, 1.473 s/step, read gate mean 0.520. It
+      trails 2⁻⁷ this early (6.062 against 5.969 at step 153), as each higher LR has.
+      Training ends about 12:18, inside its 14:46 limit.
 - **AME 2⁻⁷ moved to entropy (Maciej, 12-03):** next to its 2⁻⁸ point `apwaw6a9`, on the
   same hardware.
   - Config `h16_Aelem_sig_lr7` (`f8add26a`): the screen arm `h16_Aelem_sig` at 2⁻⁷, banks
