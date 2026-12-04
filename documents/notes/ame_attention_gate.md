@@ -932,7 +932,8 @@ Helios: four jobs, each one node of 4 GH200.
       code 1.
   - The gated dense 2⁻⁹ point is LEM job 6493099 (`41hy3cnn`): finished 12-03 17:43,
     `final_ce` 2.8408.
-- **Dense h16 with the gate, by LR (12-03 17:50):** 2⁻⁸ is the best of three.
+- **Dense h16 with the gate, by LR (12-03 17:50):** 2⁻⁸ is the best of three. On 12-04 2⁻⁷
+  beat it (2.7891, below).
 
   | LR | Run | Cluster | `final_ce` | Last-500 paired gap vs 2⁻⁸ |
   |---|---|---|---:|---:|
@@ -971,6 +972,34 @@ Helios: four jobs, each one node of 4 GH200.
     - Like 2⁻⁷ at h12, it trails the lower LR this early: 6.344 against 2⁻⁸'s 6.250 at step
       100, 5.656 against 5.438 at 188.
     - Training ends about 08:08, inside its 10:34 limit.
+  - **Finished 12-04 07:59** (Slurm COMPLETED, W&B finished): `final_ce` **2.7891**, the best
+    of the four LRs. No spike; gradient norm at most 0.49 after step 100; 1.477 s/step;
+    peak 36.8 GiB, as the others.
+
+    | LR | Run | Cluster | `final_ce` | Last-500 paired gap vs 2⁻⁷ |
+    |---|---|---|---:|---:|
+    | 2⁻⁷ | `doma3i9b` | entropy | **2.7891** | 0 |
+    | 2⁻⁸ | `pwqbzk5k` | Helios | 2.8008 | +0.018 |
+    | 2⁻⁹ | `41hy3cnn` | LEM | 2.8408 | +0.055 |
+    | 2⁻¹⁰ | `0zduqfn2` | Helios | 2.8984 | +0.112 |
+
+    - Its lead over 2⁻⁸ grew through training: 2⁻⁷ − 2⁻⁸ was +0.082, +0.025, +0.012 and
+      −0.010 by quarter, −0.018 over the last 500 steps. That is inside the ±0.022 band,
+      and the pair crosses clusters (H100 against GH200). Still, the lowest loss of the
+      grid sits at its top edge.
+    - Against the ungated dense h16 at 2⁻⁹ (`euohd18e`): −0.058. The same caveat as at 2⁻⁸:
+      it mixes the gate with two LR steps, and the ungated model has not run at 2⁻⁸ or 2⁻⁷
+      on today's recipe.
+  - **The edge rule: 2⁻⁶ follows (12-04 08:05).**
+    - Config `dense_h16_Aelem_sig_4gpu_entropy_lr6` (`0ec96e29`): the 2⁻⁷ config at 2⁻⁶ with
+      a checkpoint folder of its own; a test pins it to the 2⁻⁷ config but for the LR, the
+      names and that folder.
+    - Submitted 08:05 as entropy job 51426 (branch
+      `gate_dense_h16_Aelem_sig_lr6_v3_4gpu_entropy_2026-12-04_08-04-53`, key from stdin).
+      Clone checked: 258 files, no live secret line, the expected `#SBATCH` lines.
+    - Entropy budget: 46,051 of 100,000 GPU-min used; this run needs about 850. With the AME
+      2⁻⁷ run it fills my 8-GPU cap there.
+    - It pairs with 2⁻⁷ (`doma3i9b`): entropy, 4 GPUs, same seed. If 2⁻⁶ wins, 2⁻⁵ follows.
 - **AME 2⁻⁷ moved to entropy (Maciej, 12-03):** next to its 2⁻⁸ point `apwaw6a9`, on the
   same hardware.
   - Config `h16_Aelem_sig_lr7` (`f8add26a`): the screen arm `h16_Aelem_sig` at 2⁻⁷, banks
@@ -1000,6 +1029,8 @@ Helios: four jobs, each one node of 4 GH200.
 - **The edge rule (Maciej, 12-03; [the h12 check](#the-lr-check-at-h12-maciej-2026-12-02)):**
   both h16 grids have their best LR at the top, 2⁻⁸, so the 2⁻⁷ runs (dense 51237, AME
   51297) are the step past the edge. If 2⁻⁷ wins either, 2⁻⁶ follows on entropy.
+  - Dense: 2⁻⁷ won (2.7891), so 2⁻⁶ is job 51426 (above). AME: 2⁻⁷ runs, ending about
+    10:55.
 
 ## Implementation plan
 
