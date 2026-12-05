@@ -1106,6 +1106,14 @@ ran only at its tuned LR: h12 at 2⁻⁸ (`m8iemgcw`), h16 at 2⁻⁹ (`euohd18e
   lines), and `sbatch` with the W&B key from stdin.
   - Entropy budget: 47,507 of 100,000 GPU-min used; the two runs need about 1,650.
   - LEM project 649: 677,689 inodes used (soft limit 900,096).
+- **The h16 runs started 12-06 00:08** on h100a, both at once (W&B `aomp869g` at 2⁻⁸,
+  `ykvdysy0` at 2⁻⁷). **Start checks passed at steps 187 and 200 (00:19):**
+  - dff 4096 and no gate in the logged config; step-0 loss 11.1875; no non-finite loss;
+    no spike after step 100; gradient norm at most 0.62 after step 100;
+  - 1.442 and 1.432 s/step; training ends about 03:35-03:40, inside the 06:08 limit;
+  - 2⁻⁸ rose 0.94 above its running minimum at step 85, just past the LR peak (warmup ends
+    at step 76), and recovered; 2⁻⁷'s largest rise is 0.25 (step 61);
+  - the ungated 2⁻⁷ trails the gated one this early: 5.688 against 5.562 at step 200.
 - **How to read them:** if the ungated model at 2⁻⁷ comes within ±0.022 of the gated one
   at 2⁻⁷, the dense gate adds nothing and the gain was the LR.
 - **The edge rule applies to these grids too:**
