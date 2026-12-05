@@ -1,0 +1,30 @@
+# std_dense_h16_4gpu_entropy_lr7.yaml at LR 2^-8 (Maciej, 2026-12-05): the ungated dense h16
+# model one step above its tuned 2^-9, between that and 2^-7. Only the LR, the run's names and
+# the final checkpoint's folder differ (tests/test_dense_gates.py). It pairs with its 2^-7
+# twin on the same hardware, and with pwqbzk5k (gated 2^-8, Helios) and euohd18e (ungated
+# 2^-9, LEM) across clusters, at the same seed. One submit = 1 run.
+defaults:
+  - std_dense_h16_4gpu_entropy_lr7
+  - _self_
+
+trainer:
+  learning_rate: 8 # LR = 2^-8
+  checkpoint:
+    save:
+      path: /storage_nvme_3/mstefaniak/ame_gate_std_dense_h16/lr8 # final checkpoint only
+
+infrastructure:
+  slurm:
+    job-name: std_dense_h16_4g_ent_lr8
+  metric_logger:
+    name: std_dense_h16_lr8_v3_4gpu_entropy
+    tags:
+      - dense
+      - h16
+      - standard
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - 4gpu
+      - entropy
+      - lr8

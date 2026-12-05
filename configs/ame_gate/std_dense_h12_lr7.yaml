@@ -1,0 +1,68 @@
+# The standard dense h12 model, without a gate, at LR 2^-7 (Maciej, 2026-12-05). The gated
+# dense model did best at 2^-7, one step above the ungated model's tuned 2^-8, at h12 and at
+# h16; at the same LR its gate ties the ungated model (documents/notes/ame_attention_gate.md,
+# "The LR check at h12"). On recipe v3 the ungated model ran only at 2^-8 (m8iemgcw), so
+# this run asks whether it gains from 2^-7 too. One submit = 1 run.
+#
+# A copy of configs/standard/dense_h12.yaml (dense, recipe v3). Only these differ:
+#   - trainer.learning_rate: 7 (LR = 2^-7);
+#   - a 10 h limit instead of 7 h: on 12-03 LEM's Lustre stalled the data loader for hours
+#     and two 7 h runs of the LR check ended TIMEOUT before their final_ce;
+#   - the run name, job name and tags.
+# Composed, the two configs differ in nothing else (tests/test_dense_gates.py). It pairs
+# with m8iemgcw (ungated, 2^-8) and mn4us9qy (gated, 2^-7): LEM, 1 GPU, the same seed.
+defaults:
+  - /base_schema
+  - ../_misc@_here_: default
+  - ../_cluster@_here_: lem
+  - ../_model/h_balanced@_here_: h12
+  - ../_trainer@_here_: llama
+  - ../_dataset@_here_: fineweb
+  - ../_checkpoints@_here_: none # save.path below switches on the final checkpoint
+  - _self_
+
+common:
+  sequence_length: 2049 # the model sees 2048 = 16 x 128; kept equal to the AME runs
+  batch_size: 512 # sequences per optimizer step = 1,048,576 tokens
+  # Dense attention with RoPE (base 10000), the h_balanced default.
+  attention:
+    type: gqa
+    qk_norm: true # stack-wide switch: l2 per head, learned tau (no weight decay)
+    shift: true # stack-wide switch: KV shift, after QK-norm and before RoPE
+
+compile_blocks_full: true
+
+trainer:
+  gradient_accumulation_steps: 16 # micro-batch 32
+  mem_parallel_size: null # dense attention has no banks
+  distributed: null # no FSDP2, as in the AME runs: one precision path
+  autocast_bf16: true # bf16 comes from autocast instead of FSDP2
+
+  # Everything not set here is a llama-trainer default: AdamW, weight decay
+  # 0.1, cosine schedule with 1% warmup (38 steps) to 10% of peak, eval every
+  # 100 steps on 10 batches, final_ce on the fixed 8192 x 2048 held-out set.
+  n_steps: 3815 # D = 4B tokens / 1,048,576 tokens per step
+  learning_rate: 7 # LR = 2^-7, one step above dense h12's tuned 2^-8
+  checkpoint:
+    save:
+      # Only the final checkpoint is written (interval -1), about 2 GB, in the
+      # job's cemetery clone under checkpoint/<job id>/.
+      path: checkpoint
+
+infrastructure:
+  slurm:
+    gres: gpu:hopper:1 # LEM's gres syntax
+    job-name: std_dense_h12_lr7
+    time: "0-10:00:00" # 10 h, not the standard's 7 h: LEM's Lustre stalls (12-03)
+    exclude: r16-11 # bad GPU (2026-11-06)
+  metric_logger:
+    project_name: nano-ame
+    name: std_dense_h12_lr7_v3
+    tags:
+      - dense
+      - h12
+      - standard
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - lr7

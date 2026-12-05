@@ -30,7 +30,8 @@ What these tests guard, beyond "the gated layer runs":
   entropy twins; and each LR variant (h12 on LEM, h16 on Helios, dense and AME) is its
   base but for the LR. The h16 2^-7 points on entropy are their base but for the LR and
   where the final checkpoint goes, and the dense h16 2^-6 point (the edge rule) is the
-  2^-7 one but for the same.
+  2^-7 one but for the same. The ungated dense configs at the gated model's LRs are
+  their standard config but for the LR (and, on entropy, the cluster and the checkpoint).
 
 Elsewhere: the options through build_attention in tests/test_attention_registry.py;
 init isolation in tests/test_init_rng.py (`SWITCHES`); a gated dense stack through
@@ -1080,6 +1081,58 @@ def test_the_entropy_dense_h16_lr6_config_is_the_lr7_one_but_for_the_lr():
     assert cfg.infrastructure.server == "entropy"
     assert cfg.infrastructure.slurm.gres == "gpu:h100:4"
     assert job_gpu_count(cfg) == job_gpu_count(base_cfg) == 4
+    check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
+
+
+# The ungated dense model at the gated one's LRs (Maciej, 2026-12-05): the gated dense model
+# did best one step (h12) or two (h16) above the ungated model's tuned LR, and at the same LR
+# its gate ties the ungated model. On recipe v3 the ungated model ran only at its tuned LR.
+# config -> (the standard config it copies, that config's LR, its LR), as n in 2^-n
+UNGATED_LR_VARIANTS = {
+    "std_dense_h12_lr7": ("dense_h12", 8, 7),  # LEM, 1 GPU, as the standard run
+    "std_dense_h16_4gpu_entropy_lr8": ("dense_h16_4gpu", 9, 8),
+    "std_dense_h16_4gpu_entropy_lr7": ("dense_h16_4gpu", 9, 7),
+}
+
+
+@pytest.mark.parametrize("variant, lrs", UNGATED_LR_VARIANTS.items())
+def test_an_ungated_lr_config_is_the_standard_dense_one_but_for_the_lr(variant, lrs):
+    base, base_n, n = lrs
+    cfg, base_cfg = _compose("ame_gate", variant), _compose("standard", base)
+    a = OmegaConf.to_container(cfg, resolve=False)
+    b = OmegaConf.to_container(base_cfg, resolve=False)
+    # The same model, data and training but for the LR and where the final checkpoint goes.
+    assert a["common"] == b["common"]
+    assert a["model"] == b["model"]
+    assert {**a["trainer"], "learning_rate": None, "checkpoint": None} == {
+        **b["trainer"],
+        "learning_rate": None,
+        "checkpoint": None,
+    }
+    assert (b["trainer"]["learning_rate"], a["trainer"]["learning_rate"]) == (base_n, n)
+    logger, base_logger = (c["infrastructure"]["metric_logger"] for c in (a, b))
+    assert logger["tags"][: len(base_logger["tags"])] == base_logger["tags"]
+    assert logger["tags"][-1] == f"lr{n}"
+    named = base_logger["name"].replace(f"_lr{base_n}_", f"_lr{n}_")
+    if "_h12_" in variant:
+        # On LEM as the standard run, with a 10 h limit for its Lustre stalls (12-03).
+        assert set(_differences(a, b)) == {
+            "trainer.learning_rate",
+            "infrastructure.slurm.job-name",
+            "infrastructure.slurm.time",
+            "infrastructure.metric_logger.name",
+            "infrastructure.metric_logger.tags",
+        }
+        assert a["infrastructure"]["slurm"]["time"] == "0-10:00:00"
+        assert logger["name"] == named
+        assert cfg.infrastructure.server == "lem"
+    else:
+        assert logger["name"] == named + "_entropy"
+        path = a["trainer"]["checkpoint"]["save"]["path"]
+        assert path.startswith("/storage_nvme_3/") and path.endswith(f"/lr{n}")
+        assert cfg.infrastructure.server == "entropy"
+        assert cfg.infrastructure.slurm.gres == "gpu:h100:4"
+    assert job_gpu_count(cfg) == job_gpu_count(base_cfg)
     check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
 
 
