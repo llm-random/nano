@@ -721,6 +721,23 @@ Maciej asked for the gated dense and the gated AME model at h12 one LR step eith
 2⁻⁸: is 2⁻⁸ still the best LR after all the changes since it was tuned? Four runs on LEM,
 one GPU each.
 
+**Outcome of both LR checks, h12 and h16 (12-05): every grid is closed.** By the edge rule
+(below), each best LR has a worse neighbour on both sides. Gaps are paired, over the last
+500 steps.
+
+| Model + gate | Size | Best LR | `final_ce` | Its neighbours | Gated − ungated at the same LR | Gated at its best − ungated at its tuned LR |
+|---|---|---|---:|---|---:|---:|
+| dense | h12 | **2⁻⁷** | 3.0283 (LEM) | 2⁻⁶ +0.080 (blew up); 2⁻⁸ +0.031 | −0.006 at 2⁻⁸ (tie) | −0.037 (vs 2⁻⁸) |
+| AME | h12 | 2⁻⁸ | 3.1211 (entropy) | 2⁻⁷ +0.020, 2⁻⁹ +0.044 (both TIMEOUT, at steps 3559/3578) | −0.029 at 2⁻⁸ | −0.029 |
+| dense | h16 | **2⁻⁷** | 2.7891 (entropy) | 2⁻⁶ +0.140 (blew up); 2⁻⁸ +0.018 | −0.003 at 2⁻⁹ (tie) | −0.058 (vs 2⁻⁹) |
+| AME | h16 | 2⁻⁸ | 2.8516 (entropy) | 2⁻⁷ +0.035; 2⁻⁹ +0.076 (blew up) | −0.035 at 2⁻⁸ | −0.035 |
+
+- **AME keeps 2⁻⁸ with the gate,** at both sizes, and its gate wins at that LR.
+- **The gated dense model's best LR is one step up, 2⁻⁷, at both sizes.** At the same LR
+  its gate ties the ungated model; its lead comes with the LR step. The ungated dense
+  model has not run above its tuned LR on today's recipe (at h12, 2⁻⁷ ran only in the 11-06
+  sweep; at h16, 2⁻⁸ only before QK-norm), so how much of that lead the gate earns is open.
+
 | Config, `configs/ame_gate/` | LR | Cemetery branch | State (12-03 11:00) |
 |---|---|---|---|
 | `dense_h12_Aelem_sig_lr7` | 2⁻⁷ | `gate_dense_h12_Aelem_sig_lr7_v3_2026-12-02_21-41-16` | 6490292 failed at start (quota); resubmitted 12-03 as 6493100, pending |
@@ -978,6 +995,7 @@ Helios: four jobs, each one node of 4 GH200.
 
     | LR | Run | Cluster | `final_ce` | Last-500 paired gap vs 2⁻⁷ |
     |---|---|---|---:|---:|
+    | 2⁻⁶ | `rtag0aeg` | entropy | 2.9180, blew up (below) | +0.140 |
     | 2⁻⁷ | `doma3i9b` | entropy | **2.7891** | 0 |
     | 2⁻⁸ | `pwqbzk5k` | Helios | 2.8008 | +0.018 |
     | 2⁻⁹ | `41hy3cnn` | LEM | 2.8408 | +0.055 |
@@ -1005,6 +1023,16 @@ Helios: four jobs, each one node of 4 GH200.
       gradient norm at most 0.31 after step 100, 1.473 s/step, read gate mean 0.520. It
       trails 2⁻⁷ this early (6.062 against 5.969 at step 153), as each higher LR has.
       Training ends about 12:18, inside its 14:46 limit.
+  - **2⁻⁶ finished 12-04 12:07 (Slurm COMPLETED, W&B finished) and blew up:** `final_ce`
+    2.9180.
+    - It trailed 2⁻⁷ from the start (+0.29 over steps 500-599) and spiked from step 638
+      (+0.46 over steps 650-699).
+    - From step ~1880 it diverged: the loss reached 31.0 near step 1910, with a gradient
+      norm of 13.4.
+    - It recovered slowly (+1.97 over steps 2000-2499, +0.39 over 3000-3999) and ended
+      0.140 behind 2⁻⁷ over the last 500 steps (0.122 behind 2⁻⁸).
+  - **So the dense h16 grid is closed at 2⁻⁷:** 2⁻⁶ above it blew up and 2⁻⁸ below it
+    trails by 0.018. No 2⁻⁵.
 - **AME 2⁻⁷ moved to entropy (Maciej, 12-03):** next to its 2⁻⁸ point `apwaw6a9`, on the
   same hardware.
   - Config `h16_Aelem_sig_lr7` (`f8add26a`): the screen arm `h16_Aelem_sig` at 2⁻⁷, banks
@@ -1026,6 +1054,20 @@ Helios: four jobs, each one node of 4 GH200.
       at step 180.
     - Training ends about 10:55, inside its 12:48 limit. Sharing the node left the dense run
       at its pace (1.478 s/step).
+  - **Finished 12-04 10:48** (Slurm COMPLETED, W&B finished): `final_ce` 2.8848, 0.035
+    behind 2⁻⁸ over the last 500 steps (+0.033 in `final_ce`).
+    - It trailed 2⁻⁸ throughout: +0.184, +0.089, +0.065, +0.042 by quarter.
+    - One brief spike episode, at steps 1234-1259: the loss rose 0.31, gradient norm at
+      most 0.35.
+
+    | LR | Run | Cluster | `final_ce` | Last-500 paired gap vs 2⁻⁸ |
+    |---|---|---|---:|---:|
+    | 2⁻⁷ | `gyfu6879` | entropy | 2.8848 | +0.035 |
+    | 2⁻⁸ | `apwaw6a9` | entropy | **2.8516** | 0 |
+    | 2⁻⁹ | `763tfgy7` | Helios | 2.9268, blew up at step 148 | +0.076 |
+
+  - **So the AME h16 grid is closed at 2⁻⁸,** the screen's LR, worse on both sides. 2⁻⁷ and
+    2⁻⁸ are a same-cluster pair: entropy, same seed and GPU count.
 - **The 2⁻⁹ (dense) and 2⁻⁸ (AME) points are on other clusters:**
   - dense: job 6493099 (`41hy3cnn`, `final_ce` 2.8408), on LEM;
   - AME: `apwaw6a9` (`final_ce` 2.8516), on entropy, where its 2⁻⁷ point now runs too.
@@ -1034,8 +1076,9 @@ Helios: four jobs, each one node of 4 GH200.
 - **The edge rule (Maciej, 12-03; [the h12 check](#the-lr-check-at-h12-maciej-2026-12-02)):**
   both h16 grids have their best LR at the top, 2⁻⁸, so the 2⁻⁷ runs (dense 51237, AME
   51297) are the step past the edge. If 2⁻⁷ wins either, 2⁻⁶ follows on entropy.
-  - Dense: 2⁻⁷ won (2.7891), so 2⁻⁶ is job 51426 (above). AME: 2⁻⁷ runs, ending about
-    10:55.
+  - Dense: 2⁻⁷ won (2.7891), so 2⁻⁶ ran (job 51426) and blew up (2.9180): closed at 2⁻⁷.
+  - AME: 2⁻⁷ lost (+0.035): closed at 2⁻⁸.
+  - Both grids are closed (12-05), as are the two at h12.
 
 ## Implementation plan
 
