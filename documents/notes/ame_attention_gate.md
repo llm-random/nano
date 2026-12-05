@@ -1080,6 +1080,39 @@ Helios: four jobs, each one node of 4 GH200.
   - AME: 2⁻⁷ lost (+0.035): closed at 2⁻⁸.
   - Both grids are closed (12-05), as are the two at h12.
 
+### The ungated dense model at the gated model's LRs (Maciej, 2026-12-05)
+
+At the same LR the dense gate ties the ungated model, and the gated model did best one step
+(h12) or two (h16) above the ungated model's tuned LR (the outcome table in
+[the h12 check](#the-lr-check-at-h12-maciej-2026-12-02)). On recipe v3 the ungated model
+ran only at its tuned LR: h12 at 2⁻⁸ (`m8iemgcw`), h16 at 2⁻⁹ (`euohd18e`, 4 GPUs;
+`l8anei0x`, 1 GPU). Maciej approved three runs that give it the gated model's LRs.
+
+| Config, `configs/ame_gate/` | LR | Cluster | Job | Cemetery branch | Pairs with |
+|---|---|---|---|---|---|
+| `std_dense_h12_lr7` | 2⁻⁷ | LEM, 1 GPU, 10 h | 6516042 | `std_dense_h12_lr7_v3_2026-12-06_00-00-51` | `m8iemgcw` (ungated 2⁻⁸), `mn4us9qy` (gated 2⁻⁷) |
+| `std_dense_h16_4gpu_entropy_lr8` | 2⁻⁸ | entropy, 4 GPUs, 6 h | 51660 | `std_dense_h16_lr8_v3_4gpu_entropy_2026-12-06_00-01-16` | its 2⁻⁷ twin; across clusters `pwqbzk5k` (gated 2⁻⁸), `euohd18e` (ungated 2⁻⁹) |
+| `std_dense_h16_4gpu_entropy_lr7` | 2⁻⁷ | entropy, 4 GPUs, 6 h | 51661 | `std_dense_h16_lr7_v3_4gpu_entropy_2026-12-06_00-01-41` | `doma3i9b` (gated 2⁻⁷) |
+
+- **Configs** (`677d8e71` on `ame_gate`): copies of `configs/standard/dense_h12.yaml` and
+  `dense_h16_4gpu.yaml`, flattened. A test pins each to its standard config but for the
+  LR, and on entropy the cluster and the final checkpoint's folder. The h12 run gets 10 h
+  instead of 7 h, for LEM's Lustre stalls.
+- **Where:** h12 on LEM, next to its two references. h16 on entropy, so that the deciding
+  pair, gated against ungated at 2⁻⁷, runs on the same hardware (`doma3i9b`); the two
+  4-GPU jobs fill my 8-GPU cap there.
+- **Submitted 12-06 00:07,** as the other runs: the local half with the secrets unset, the
+  clones checked (260, 261 and 261 files, no live secret line, the expected `#SBATCH`
+  lines), and `sbatch` with the W&B key from stdin.
+  - Entropy budget: 47,507 of 100,000 GPU-min used; the two runs need about 1,650.
+  - LEM project 649: 677,689 inodes used (soft limit 900,096).
+- **How to read them:** if the ungated model at 2⁻⁷ comes within ±0.022 of the gated one
+  at 2⁻⁷, the dense gate adds nothing and the gain was the LR.
+- **The edge rule applies to these grids too:**
+  - h12, {2⁻⁸, 2⁻⁷}: if 2⁻⁷ wins, 2⁻⁶ follows; if 2⁻⁸ wins, 2⁻⁹ follows (no v3 run below
+    2⁻⁸).
+  - h16, {2⁻⁹, 2⁻⁸, 2⁻⁷}: if 2⁻⁷ wins, 2⁻⁶ follows; if 2⁻⁹ wins, 2⁻¹⁰ follows.
+
 ## Implementation plan
 
 Executed on 2026-11-27; the result is in [As built](#as-built-on-ame_gate).
