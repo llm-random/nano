@@ -30,8 +30,9 @@ What these tests guard, beyond "the gated layer runs":
   entropy twins; and each LR variant (h12 on LEM, h16 on Helios, dense and AME) is its
   base but for the LR. The h16 2^-7 points on entropy are their base but for the LR and
   where the final checkpoint goes, and the dense h16 2^-6 point (the edge rule) is the
-  2^-7 one but for the same. The ungated dense configs at the gated model's LRs are
-  their standard config but for the LR (and, on entropy, the cluster and the checkpoint).
+  2^-7 one but for the same. The ungated dense configs at the gated model's LRs, and
+  their 2^-6 points (the edge rule), are their standard config but for the LR (and, on
+  entropy, the cluster and the checkpoint).
 
 Elsewhere: the options through build_attention in tests/test_attention_registry.py;
 init isolation in tests/test_init_rng.py (`SWITCHES`); a gated dense stack through
@@ -1092,6 +1093,9 @@ UNGATED_LR_VARIANTS = {
     "std_dense_h12_lr7": ("dense_h12", 8, 7),  # LEM, 1 GPU, as the standard run
     "std_dense_h16_4gpu_entropy_lr8": ("dense_h16_4gpu", 9, 8),
     "std_dense_h16_4gpu_entropy_lr7": ("dense_h16_4gpu", 9, 7),
+    # The edge rule (12-06): 2^-7 was the best of both ungated grids.
+    "std_dense_h12_lr6": ("dense_h12", 8, 6),
+    "std_dense_h16_4gpu_entropy_lr6": ("dense_h16_4gpu", 9, 6),
 }
 
 

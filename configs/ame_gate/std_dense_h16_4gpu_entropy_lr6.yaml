@@ -1,0 +1,32 @@
+# std_dense_h16_4gpu_entropy_lr7.yaml at LR 2^-6, three steps above dense h16's tuned 2^-9:
+# the edge rule (Maciej, 2026-12-03). The ungated model did best at 2^-7 (ykvdysy0, final_ce
+# 2.7959), the top of its grid 2^-9..2^-7, so one more step up puts the optimum inside the
+# grid. Only the LR, the run's names and the final checkpoint's folder differ from the 2^-7
+# config (tests/test_dense_gates.py). It pairs with its 2^-7 and 2^-8 twins (ykvdysy0,
+# aomp869g) and rtag0aeg (gated 2^-6, blew up), all on entropy, at the same seed.
+# One submit = 1 run.
+defaults:
+  - std_dense_h16_4gpu_entropy_lr7
+  - _self_
+
+trainer:
+  learning_rate: 6 # LR = 2^-6
+  checkpoint:
+    save:
+      path: /storage_nvme_3/mstefaniak/ame_gate_std_dense_h16/lr6 # final checkpoint only
+
+infrastructure:
+  slurm:
+    job-name: std_dense_h16_4g_ent_lr6
+  metric_logger:
+    name: std_dense_h16_lr6_v3_4gpu_entropy
+    tags:
+      - dense
+      - h16
+      - standard
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - 4gpu
+      - entropy
+      - lr6
