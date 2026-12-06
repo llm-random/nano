@@ -3,9 +3,13 @@
 **Status: finished. The gate tests ran from 2026-11-27 to 2026-11-30. On 2026-12-01 Maciej
 chose `Aelem_sig`, the read gate A elementwise under sigmoid, as the winner: it becomes the new
 standard AME baseline, to be implemented on `ame_main` (not done yet). Stage 2 was not run.**
-The decision and every run with its result: [Outcome](#outcome-maciej-2026-12-01). The same
-gate on the dense model, with a matched `dff`, is built and CPU-tested on `ame_gate` since
-2026-12-01, not run: [the dense gate](#the-same-gate-on-the-dense-model-maciej-2026-12-01).
+The decision and every run with its result: [Outcome](#outcome-maciej-2026-12-01). The LR
+checks (12-02 to 12-05): AME keeps 2⁻⁸ with the gate
+([outcome table](#the-lr-check-at-h12-maciej-2026-12-02)). The same gate on the dense model,
+with a matched `dff`, ran at h12 and h16 from 12-02: at 2⁻⁷, the best LR of both the gated
+and the ungated dense model, it leads by only −0.018 (h12) and −0.0145 (h16), inside the tie
+band, so it adds nothing; the ungated model's 2⁻⁶ points run next (the edge rule)
+([the ungated runs](#the-ungated-dense-model-at-the-gated-models-lrs-maciej-2026-12-05)).
 
 Implemented on `ame_gate` at `7d9af3f3` (2026-11-27), CPU- and GPU-tested. CPU gate: 672
 passed, 0 skipped, 0 failed (baseline: 580 passed, 0 skipped, 0 failed). Slow CPU tests: 9
@@ -48,10 +52,11 @@ implemented on `ame_main`. No other gate was chosen. Stage 2 was not run.
   - Every SiLU arm is behind its sigmoid twin, and SiLU on B loses at both sizes.
   - Headwise A blew up under both activations at h12 and only ties at h16.
   - At LR 2⁻⁹ no run blows up, and none wins.
-- **Not tested:** a second seed, a higher LR (2⁻⁷: Qwen trained gated models where the ungated
-  one diverged), h20, and the gates on the dense model. The dense gate is built and
-  CPU-tested since 2026-12-01, with matched configs; it has not run
-  ([below](#the-same-gate-on-the-dense-model-maciej-2026-12-01)).
+- **Not tested by 12-01:** a second seed, a higher LR (2⁻⁷: Qwen trained gated models where
+  the ungated one diverged), h20, and the gates on the dense model. Run since: the LR checks
+  at h12 and h16, 12-02 to 12-05 (AME keeps 2⁻⁸ with the gate,
+  [outcome table](#the-lr-check-at-h12-maciej-2026-12-02)), and the dense gate, 12-02 to
+  12-06 ([below](#the-same-gate-on-the-dense-model-maciej-2026-12-01)).
 - **Cost:** about 225 GPU-h on entropy's H100s: 36 for the h12 screen, 145 for the h16 screen
   and 44 for the 2⁻⁹ reruns.
 - **Next, on `ame_main`:**
@@ -734,9 +739,10 @@ one GPU each.
 
 - **AME keeps 2⁻⁸ with the gate,** at both sizes, and its gate wins at that LR.
 - **The gated dense model's best LR is one step up, 2⁻⁷, at both sizes.** At the same LR
-  its gate ties the ungated model; its lead comes with the LR step. The ungated dense
-  model has not run above its tuned LR on today's recipe (at h12, 2⁻⁷ ran only in the 11-06
-  sweep; at h16, 2⁻⁸ only before QK-norm), so how much of that lead the gate earns is open.
+  its gate ties the ungated model; its lead comes with the LR step. The ungated model at
+  2⁻⁷ (12-06) splits that lead: the LR gives −0.020 at h12 and −0.044 at h16 (two steps),
+  the gate at 2⁻⁷ −0.018 and −0.0145, inside the tie band
+  ([the ungated runs](#the-ungated-dense-model-at-the-gated-models-lrs-maciej-2026-12-05)).
 
 | Config, `configs/ame_gate/` | LR | Cemetery branch | State (12-03 11:00) |
 |---|---|---|---|
@@ -1082,6 +1088,45 @@ Helios: four jobs, each one node of 4 GH200.
 
 ### The ungated dense model at the gated model's LRs (Maciej, 2026-12-05)
 
+**Outcome (12-06): at 2⁻⁷, the best LR of both models, the gate leads by −0.018 at h12 and
+−0.0145 at h16, inside the ±0.022 tie band. By the rule set before the runs, the dense gate
+adds nothing: its lead was the LR.** Its edge has the same sign in every quarter of
+training, at both sizes. The ungated model's best LR is 2⁻⁷ at both sizes, the top of its
+grid, so its 2⁻⁶ points run next (the edge rule, at the end of this section).
+They can only shrink the gate's lead, since the gated model blew up at 2⁻⁶.
+
+Paired gaps over the last 500 steps, same seed:
+
+| Size | LR | Gated: W&B, cluster, `final_ce` | Ungated: W&B, cluster, `final_ce` | Gated − ungated |
+|---|---|---|---|---:|
+| h12 | 2⁻⁶ | `3zlmp3vn`, LEM, 3.1006 (blew up at step 1104) | LEM job 6517059, queued 05:17 | |
+| h12 | **2⁻⁷** | `mn4us9qy`, LEM, **3.0283** | `pc13v40d`, LEM, **3.0430** | −0.018 (tie) |
+| h12 | 2⁻⁸ | `j2f7vqhz`, LEM, 3.0605 | `m8iemgcw`, LEM, 3.0664 | −0.006 (tie) |
+| h12 | 2⁻⁹ | `wob2kyj6`, LEM, 3.1211 | not run on v3 | |
+| h16 | 2⁻⁶ | `rtag0aeg`, entropy, 2.9180 (blew up, loss 31 near step 1910) | entropy job 51667, queued 05:17 | |
+| h16 | **2⁻⁷** | `doma3i9b`, entropy, **2.7891** | `ykvdysy0`, entropy, **2.7959** | −0.0145 (tie) |
+| h16 | 2⁻⁸ | `pwqbzk5k`, Helios, 2.8008 | `aomp869g`, entropy, 2.8350 | −0.029 (across clusters) |
+| h16 | 2⁻⁹ | `41hy3cnn`, LEM, 2.8408 | `euohd18e`, LEM, 2.8428 | −0.003 (tie) |
+| h16 | 2⁻¹⁰ | `0zduqfn2`, Helios, 2.8984 | not run on v3 | |
+
+- **The ungated model's LR steps, paired:**
+  - h12: 2⁻⁷ − 2⁻⁸ = −0.020.
+  - h16: 2⁻⁷ − 2⁻⁸ = −0.032 on the same hardware; 2⁻⁸ − 2⁻⁹ = −0.012 across clusters
+    (entropy against LEM; entropy runs sit level with LEM or up to 0.016 behind);
+    2⁻⁷ − 2⁻⁹ = −0.044.
+- **How the gated model's lead splits** (gated at 2⁻⁷ − ungated at its tuned LR):
+  - h12: −0.037 = −0.020 from the LR step + −0.018 from the gate.
+  - h16: −0.058 = −0.044 from two LR steps + −0.0145 from the gate.
+- **Over training,** ungated − gated at 2⁻⁷, by quarter:
+  - h12: +0.003, +0.024, +0.021, +0.018;
+  - h16: +0.034, +0.026, +0.018, +0.015.
+- **Health of the three ungated runs:**
+  - no non-finite loss;
+  - gradient norm after step 100 at most 0.55 (h12 2⁻⁷), 0.62 (h16 2⁻⁸) and 0.60 (h16 2⁻⁷);
+  - 3.402, 1.442 and 1.438 s/step;
+  - one short burst in h16 2⁻⁸, +0.15 over steps 650-658, back by step 666; none at 2⁻⁷;
+  - Slurm COMPLETED: 51660 and 51661 at 03:25, 6516042 at 05:09.
+
 At the same LR the dense gate ties the ungated model, and the gated model did best one step
 (h12) or two (h16) above the ungated model's tuned LR (the outcome table in
 [the h12 check](#the-lr-check-at-h12-maciej-2026-12-02)). On recipe v3 the ungated model
@@ -1124,10 +1169,25 @@ ran only at its tuned LR: h12 at 2⁻⁸ (`m8iemgcw`), h16 at 2⁻⁹ (`euohd18e
   - training ends about 05:17, inside its 11:03 limit.
 - **How to read them:** if the ungated model at 2⁻⁷ comes within ±0.022 of the gated one
   at 2⁻⁷, the dense gate adds nothing and the gain was the LR.
-- **The edge rule applies to these grids too:**
-  - h12, {2⁻⁸, 2⁻⁷}: if 2⁻⁷ wins, 2⁻⁶ follows; if 2⁻⁸ wins, 2⁻⁹ follows (no v3 run below
-    2⁻⁸).
-  - h16, {2⁻⁹, 2⁻⁸, 2⁻⁷}: if 2⁻⁷ wins, 2⁻⁶ follows; if 2⁻⁹ wins, 2⁻¹⁰ follows.
+**The edge rule: 2⁻⁶ for the ungated model (12-06).** 2⁻⁷ won both ungated grids, h12
+{2⁻⁸, 2⁻⁷} and h16 {2⁻⁹, 2⁻⁸, 2⁻⁷}, so one more step up encloses the optimum. Each 2⁻⁶ run
+has the cluster, GPU count and seed of its 2⁻⁷ point.
+
+| Config, `configs/ame_gate/` | LR | Cluster | Job | Cemetery branch | Pairs with |
+|---|---|---|---|---|---|
+| `std_dense_h12_lr6` | 2⁻⁶ | LEM, 1 GPU, 10 h | 6517059 | `std_dense_h12_lr6_v3_2026-12-06_05-16-03` | `pc13v40d`, `m8iemgcw` (ungated); `3zlmp3vn` (gated 2⁻⁶) |
+| `std_dense_h16_4gpu_entropy_lr6` | 2⁻⁶ | entropy, 4 GPUs, 6 h | 51667 | `std_dense_h16_lr6_v3_4gpu_entropy_2026-12-06_05-16-25` | `ykvdysy0`, `aomp869g` (ungated); `rtag0aeg` (gated 2⁻⁶) |
+
+- **Configs** (`5474e946` on `ame_gate`): the 2⁻⁷ configs one LR step up; the test pins each
+  to its standard config but for the LR.
+- **Submitted 12-06 05:17,** as the other runs: the local half with the secrets unset, the
+  clones checked (262 and 263 files, no live secret line, the expected `#SBATCH` lines), and
+  `sbatch` with the W&B key from stdin.
+  - Entropy budget: 49,063 of 100,000 GPU-min used; the run needs about 800.
+  - LEM project 649: 678,003 inodes used (soft limit 900,096).
+- **How to read them:** if 2⁻⁶ beats 2⁻⁷, the ungated model's best moves up a step and the
+  gate's lead shrinks or turns. If 2⁻⁶ is worse or blows up, as both gated 2⁻⁶ runs did, the
+  grid closes at 2⁻⁷ and the outcome above stands.
 
 ## Implementation plan
 
