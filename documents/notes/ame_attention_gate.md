@@ -1099,7 +1099,7 @@ Paired gaps over the last 500 steps, same seed:
 
 | Size | LR | Gated: W&B, cluster, `final_ce` | Ungated: W&B, cluster, `final_ce` | Gated − ungated |
 |---|---|---|---|---:|
-| h12 | 2⁻⁶ | `3zlmp3vn`, LEM, 3.1006 (blew up at step 1104) | LEM job 6517059, running | |
+| h12 | 2⁻⁶ | `3zlmp3vn`, LEM, 3.1006 (blew up at step 1104) | `1wz6e9kc`, LEM, running (job 6517059) | |
 | h12 | **2⁻⁷** | `mn4us9qy`, LEM, **3.0283** | `pc13v40d`, LEM, **3.0430** | −0.018 (tie) |
 | h12 | 2⁻⁸ | `j2f7vqhz`, LEM, 3.0605 | `m8iemgcw`, LEM, 3.0664 | −0.006 (tie) |
 | h12 | 2⁻⁹ | `wob2kyj6`, LEM, 3.1211 | not run on v3 | |
@@ -1192,6 +1192,13 @@ has the cluster, GPU count and seed of its 2⁻⁷ point.
   - it trails 2⁻⁷ this early, as each higher LR has: 6.156 against 5.812 at step 180
     (gated 2⁻⁶, `rtag0aeg`: 5.875);
   - training ends about 08:30, inside the 11:17 limit.
+- **h12 start check passed at step 157 (05:33),** W&B `1wz6e9kc` (setup took 5 min):
+  - dff 3072 and no gate in the logged config; step-0 loss 11.25, as `pc13v40d` and
+    `m8iemgcw`; no non-finite loss, no spike; gradient norm at most 0.31 after step 100;
+    3.389 s/step (`pc13v40d` 3.402);
+  - nearly level with 2⁻⁷ already: 6.000 against 5.969 at step 157 (gated 2⁻⁶,
+    `3zlmp3vn`: 6.000; 2⁻⁸: 5.469);
+  - training ends about 09:15, inside the 15:17 limit.
 - **How to read them:** if 2⁻⁶ beats 2⁻⁷, the ungated model's best moves up a step and the
   gate's lead shrinks or turns. If 2⁻⁶ is worse or blows up, as both gated 2⁻⁶ runs did, the
   grid closes at 2⁻⁷ and the outcome above stands.
