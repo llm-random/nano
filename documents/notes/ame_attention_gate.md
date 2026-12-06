@@ -1114,6 +1114,14 @@ ran only at its tuned LR: h12 at 2⁻⁸ (`m8iemgcw`), h16 at 2⁻⁹ (`euohd18e
   - 2⁻⁸ rose 0.94 above its running minimum at step 85, just past the LR peak (warmup ends
     at step 76), and recovered; 2⁻⁷'s largest rise is 0.25 (step 61);
   - the ungated 2⁻⁷ trails the gated one this early: 5.688 against 5.562 at step 200.
+- **The h12 run started 12-06 01:03** on r10-16 (W&B `pc13v40d`). **Start check passed at
+  step 161 (01:31):**
+  - dff 3072 and no gate in the logged config; step-0 loss 11.25, as `m8iemgcw`; no
+    non-finite loss, no spike, gradient norm at most 0.51 after step 100; 3.402 s/step
+    (`m8iemgcw` 3.387);
+  - level with the gated 2⁻⁷ run (5.938 against 5.969 at step 161) and, like it, behind
+    2⁻⁸ this early (5.406 at 161);
+  - training ends about 05:17, inside its 11:03 limit.
 - **How to read them:** if the ungated model at 2⁻⁷ comes within ±0.022 of the gated one
   at 2⁻⁷, the dense gate adds nothing and the gain was the LR.
 - **The edge rule applies to these grids too:**
