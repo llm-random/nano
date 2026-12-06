@@ -1099,11 +1099,11 @@ Paired gaps over the last 500 steps, same seed:
 
 | Size | LR | Gated: W&B, cluster, `final_ce` | Ungated: W&B, cluster, `final_ce` | Gated − ungated |
 |---|---|---|---|---:|
-| h12 | 2⁻⁶ | `3zlmp3vn`, LEM, 3.1006 (blew up at step 1104) | LEM job 6517059, queued 05:17 | |
+| h12 | 2⁻⁶ | `3zlmp3vn`, LEM, 3.1006 (blew up at step 1104) | LEM job 6517059, running | |
 | h12 | **2⁻⁷** | `mn4us9qy`, LEM, **3.0283** | `pc13v40d`, LEM, **3.0430** | −0.018 (tie) |
 | h12 | 2⁻⁸ | `j2f7vqhz`, LEM, 3.0605 | `m8iemgcw`, LEM, 3.0664 | −0.006 (tie) |
 | h12 | 2⁻⁹ | `wob2kyj6`, LEM, 3.1211 | not run on v3 | |
-| h16 | 2⁻⁶ | `rtag0aeg`, entropy, 2.9180 (blew up, loss 31 near step 1910) | entropy job 51667, queued 05:17 | |
+| h16 | 2⁻⁶ | `rtag0aeg`, entropy, 2.9180 (blew up, loss 31 near step 1910) | `u2ps18mb`, entropy, running (job 51667) | |
 | h16 | **2⁻⁷** | `doma3i9b`, entropy, **2.7891** | `ykvdysy0`, entropy, **2.7959** | −0.0145 (tie) |
 | h16 | 2⁻⁸ | `pwqbzk5k`, Helios, 2.8008 | `aomp869g`, entropy, 2.8350 | −0.029 (across clusters) |
 | h16 | 2⁻⁹ | `41hy3cnn`, LEM, 2.8408 | `euohd18e`, LEM, 2.8428 | −0.003 (tie) |
@@ -1125,7 +1125,7 @@ Paired gaps over the last 500 steps, same seed:
   - gradient norm after step 100 at most 0.55 (h12 2⁻⁷), 0.62 (h16 2⁻⁸) and 0.60 (h16 2⁻⁷);
   - 3.402, 1.442 and 1.438 s/step;
   - one short burst in h16 2⁻⁸, +0.15 over steps 650-658, back by step 666; none at 2⁻⁷;
-  - Slurm COMPLETED: 51660 and 51661 at 03:25, 6516042 at 05:09.
+  - Slurm COMPLETED: 51660 and 51661 by 03:25, 6516042 at 05:05.
 
 At the same LR the dense gate ties the ungated model, and the gated model did best one step
 (h12) or two (h16) above the ungated model's tuned LR (the outcome table in
@@ -1185,6 +1185,13 @@ has the cluster, GPU count and seed of its 2⁻⁷ point.
   `sbatch` with the W&B key from stdin.
   - Entropy budget: 49,063 of 100,000 GPU-min used; the run needs about 800.
   - LEM project 649: 678,003 inodes used (soft limit 900,096).
+- **Both started at once, 05:17,** h16 on h100a, h12 on r18-1.
+- **h16 start check passed at step 180 (05:30),** W&B `u2ps18mb`:
+  - dff 4096 and no gate in the logged config; step-0 loss 11.1875, as its references; no
+    non-finite loss, no spike; gradient norm at most 0.48 after step 100; 1.439 s/step;
+  - it trails 2⁻⁷ this early, as each higher LR has: 6.156 against 5.812 at step 180
+    (gated 2⁻⁶, `rtag0aeg`: 5.875);
+  - training ends about 08:30, inside the 11:17 limit.
 - **How to read them:** if 2⁻⁶ beats 2⁻⁷, the ungated model's best moves up a step and the
   gate's lead shrinks or turns. If 2⁻⁶ is worse or blows up, as both gated 2⁻⁶ runs did, the
   grid closes at 2⁻⁷ and the outcome above stands.
