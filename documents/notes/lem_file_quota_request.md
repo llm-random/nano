@@ -3,7 +3,7 @@
 Reply to the LEM admins (WCSS), who announced lowering the file quota to 200,000. It asks for a permanent
 raise of project 649's quota to 2M files, with keeping 1M as the fallback. In Polish, with the team's
 additions of 11-26: agreed with the grant leader, team size, GPU-hours, the 1M fallback. Drafted 2026-11-20,
-revised 2026-11-26, not sent yet. The last English version is in commit bbc34df5.
+revised 2026-11-26, sent 2026-11-27 (Friday morning). The last English version is in commit bbc34df5.
 
 ```text
 Temat: Limit liczby plików dla grantu plgllmefficont3 (/lustre/pd03, projekt 649)
@@ -44,3 +44,12 @@ login PLGrid: plgmstefaniak
 
 A quota of 2M lets the team add about 1.09M files. `lfs df -i` estimates about 2.55M free inodes in
 the whole filesystem, so the promise to reduce our file count may decide the answer.
+
+## Waiting for the reply (2026-11-30)
+
+- PLGrid publishes no maximum response time and no SLA. The only figure is on the user guide's
+  [Helpdesk page](https://guide.plgrid.pl/pl/helpdesk) (updated 2026-10-20): "Twoje zgłoszenie w większości
+  przypadków zostanie obsłużone w ciągu 24 godzin". It doesn't say whether weekends count.
+- 11-30 13:15: the quota is unchanged (soft limit 900,096, hard limit 1,048,576). Project 649 holds 939,360
+  files, 39,264 over the soft limit. The grace ends Wed 12-02 about 20:43. After that, nothing new can be
+  written until the count is back under 900,096 or the quota changes.
