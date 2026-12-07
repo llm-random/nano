@@ -216,12 +216,15 @@ FLOPs, so matching the rest matches the weight work per token.
 | 200 | 12800 | 55456 | 4.3325 | 492.73B | 492.81B | −81.9M (−0.02%) |
 | 252 | 16128 | 69888 | 4.3333 | 984.86B | 984.86B | 0 |
 
-**The standard AME configs are AMEm since 2026-11-27** (recipe v4,
+**The standard AME configs were AMEm from 2026-11-27 to 12-07** (recipe v4,
 [`configs/standard/`](../../configs/standard/)): `common.dff: ${eval:'32 * round(26 * ${common.h} / 3)'}`
 is the rule above, and the dense configs keep `256·H`. Built from the configs, with each bank
 counted at the one row a token reads and dense's QK-norm and shift scalars included, AME's active
 parameters match dense's to +0.020% at h12, +0.166% at h16 and −0.115% at h20, and its training
-FLOPs per token to +0.010%, +0.150% and −0.116%.
+FLOPs per token to +0.010%, +0.150% and −0.116%. Since 2026-12-07 (recipe v5) that dmodel/3
+pays for the read gate `Aelem_sig` instead: its `W_A` is dmodel² weights per layer, so the FF
+is back at `256·H`, and AME matches dense to +0.020%, +0.019% and +0.017%
+([ame_attention_gate.md](../notes/ame_attention_gate.md#matching)).
 
 ### What AMEm costs
 

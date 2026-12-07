@@ -6,7 +6,8 @@ from 2026-11-06 to 2026-11-22** (Stages 1–2c, then the changes tested for the 
 models); their results and decisions are
 [standard_model_improvements.md](standard_model_improvements.md). The attention gates
 followed, from 2026-11-27 to 11-30 ([ame_attention_gate.md](ame_attention_gate.md)): their
-winner, `Aelem_sig`, joins the standard AME model (Maciej, 2026-12-01), not implemented yet.
+winner, `Aelem_sig`, joined the standard AME model (Maciej, 2026-12-01): recipe v5, on
+`ame_main` since 2026-12-07 (PR #207).
 Only the synthetic Stage 0 test of the mechanism has never run
 ([open item 1](#open-items-in-the-order-they-matter)).
 The throughput record is [ame_optimization_report.md](ame_optimization_report.md).
@@ -41,7 +42,7 @@ developed in the `/home/maciej/code/nano-small-changes` worktree, which was remo
 | GPU *performance* | **18.1% MFU** at h20 when this was written. **Optimized since** to 35.02% at 4 GPUs and 37.96% at h16/1 GPU — [ame_optimization_report.md](ame_optimization_report.md) |
 | Code review (2026-11-03) | 8 findings, F1–F8, **all fixed** |
 | Fix plan | **all four phases applied** |
-| Experiments | **Run 2026-11-06 → 11-22**: Stages 1–2c and the standard-model tests, [standard_model_improvements.md](standard_model_improvements.md). Then the attention gates, 2026-11-27 → 11-30, [ame_attention_gate.md](ame_attention_gate.md): Maciej chose `Aelem_sig` for the standard AME model on 2026-12-01, not implemented yet. The synthetic Stage 0 test has not run |
+| Experiments | **Run 2026-11-06 → 11-22**: Stages 1–2c and the standard-model tests, [standard_model_improvements.md](standard_model_improvements.md). Then the attention gates, 2026-11-27 → 11-30, [ame_attention_gate.md](ame_attention_gate.md): Maciej chose `Aelem_sig` for the standard AME model on 2026-12-01; recipe v5 on `ame_main` since 2026-12-07 (PR #207). The synthetic Stage 0 test has not run |
 | Decode system | **not built, deliberately** |
 
 ## The method, as implemented

@@ -18,9 +18,10 @@ was slow to read from about 11-29 evening to about 11-30 13:20 (Log, 11-30 03:20
 - 4-GPU runs are not deterministic: the rerun is the twin's job submitted again, and its
   losses first differ from the twin's at step 17 (Log, 11-30 13:35).
 
-**The standard AME changes next (Maciej, 2026-12-01):** the read gate `Aelem_sig` joins it
-([ame_attention_gate.md](ame_attention_gate.md#outcome-maciej-2026-12-01)), so these AME v4
-runs become the ungated reference. The dense runs stay the standard.
+**The standard AME changed after these runs:** the read gate `Aelem_sig` joined it (Maciej,
+2026-12-01; [ame_attention_gate.md](ame_attention_gate.md#outcome-maciej-2026-12-01)), as
+recipe v5 on `ame_main` since 2026-12-07 (PR #207). These AME v4 runs are the ungated
+reference, and no v5 baseline has run yet. The dense runs stay the standard.
 
 Maciej asked for this on 2026-11-27: run AME and dense at h12, h16 and h20 on LEM, one GPU
 each, with the tuned learning rates, the established token budgets and everything else as

@@ -4,8 +4,9 @@
 [Summary](#summary-implementation-and-testing-2026-12-07) (2026-12-07).**
 
 **Status: finished. The gate tests ran from 2026-11-27 to 2026-11-30. On 2026-12-01 Maciej
-chose `Aelem_sig`, the read gate A elementwise under sigmoid, as the winner: it becomes the new
-standard AME baseline, to be implemented on `ame_main` (not done yet). Stage 2 was not run.**
+chose `Aelem_sig`, the read gate A elementwise under sigmoid, as the winner: it is the standard
+AME model since 2026-12-07 (recipe v5), merged into `ame_main` with the gate code by PR #207.
+Stage 2 was not run.**
 The decision and every run with its result: [Outcome](#outcome-maciej-2026-12-01). The LR
 checks (12-02 to 12-05): AME keeps 2⁻⁸ with the gate
 ([outcome table](#the-lr-check-at-h12-maciej-2026-12-02)). The same gate on the dense model,
@@ -18,8 +19,8 @@ Implemented on `ame_gate` at `7d9af3f3` (2026-11-27), CPU- and GPU-tested. CPU g
 passed, 0 skipped, 0 failed (baseline: 580 passed, 0 skipped, 0 failed). Slow CPU tests: 9
 passed, 0 failed (baseline: 7 passed). `black --check` clean. GPU tests: 39 passed on h100a
 ([Stage 0](#stage-0-before-any-run)). What was built, and where it departs from the plan:
-[As built](#as-built-on-ame_gate). Branch `ame_gate` (worktree `~/code/nano-ame-gate`, cut
-from `ame_main`), not merged into `ame_main`. Designed 2026-11-27 (Maciej).
+[As built](#as-built-on-ame_gate). Branch `ame_gate` (cut from `ame_main`), merged into
+`ame_main` on 2026-12-07 by PR #207. Designed 2026-11-27 (Maciej).
 [Experiments at h12](#experiments-at-h12): Stage 0 passed; Stage 1 finished on 2026-11-28
 with one win, `Aelem_sig` at −0.029, five ties and three losses, each loss a blow-up. The
 same nine arms at h16, on 4 GPUs each, finished on 2026-11-29: `Aelem_sig` wins again
@@ -89,8 +90,8 @@ Without the gate:
   dense on LEM, 1 GPU each; ungated AME's LEM run (`b4jgmwco`) gives the same gaps to within
   0.002.
 
-**What was built** on `ame_gate` (worktree `~/code/nano-ame-gate`, cut from `ame_main`); not
-merged, not pushed:
+**What was built** on `ame_gate` (cut from `ame_main`), merged into `ame_main` on 2026-12-07
+by PR #207, with the standard AME configs switched to the gate (recipe v5, `8d247d2a`):
 - **AME** (`9299e5aa`, `b97c79d2`, `7d9af3f3`, 11-27): the options `read_gate` (`none`,
   `elementwise`, `headwise`), `output_gate` (`none`, `elementwise`) and `gate_activation`
   (`sigmoid`, `silu`), all off by default.
@@ -125,9 +126,9 @@ merged, not pushed:
 | [Ungated dense at the gated LRs](#the-ungated-dense-model-at-the-gated-models-lrs-maciej-2026-12-05), with the edge rule | 12-05 – 12-06 | 5 | best 2⁻⁷ too, where the gate ties (−0.018, −0.0145) |
 
 **Open:**
-- **The gate is not on `ame_main` yet.** The 12-01 plan has not started: bring the code over,
-  switch the standard AME configs to `Aelem_sig` with the matched `dff`, and rerun the AME
-  baselines.
+- **The AME v5 baselines have not run.** The gate code and the v5 standard configs
+  (`Aelem_sig`, `dff` 3072, 4096 and 5120) are on `ame_main` since 2026-12-07 (PR #207); the
+  standard AME runs need rerunning on them.
 - **Ungated AME's LR is not gridded on v4.** The gate's −0.029 / −0.035 holds at both AME
   models' best LRs only if 2⁻⁸ is ungated AME's best too. Closing that takes 2⁻⁷ and 2⁻⁹ at
   both sizes: 4 runs.
@@ -161,11 +162,13 @@ implemented on `ame_main`. No other gate was chosen. Stage 2 was not run.
   and 44 for the 2⁻⁹ reruns.
 - **Next, on `ame_main`:**
   1. Bring the gate code over from `ame_gate`: the `read_gate`, `output_gate` and
-     `gate_activation` options, off by default, with their tests and readout.
+     `gate_activation` options, off by default, with their tests and readout. **Done
+     2026-12-07:** `ame_gate` merged by PR #207.
   2. Set the standard AME configs to `read_gate: elementwise`, `gate_activation: sigmoid` and
-     the matched `dff`.
+     the matched `dff`. **Done 2026-12-07:** recipe v5 (`8d247d2a`), `dff` 3072, 4096 and 5120.
   3. The recipe changes, so its runs pair with no earlier run: the AME standard baselines need
-     new runs.
+     new runs. **Not run yet.** v5 runs pair with v4 in data order, steps and schedule, not
+     in init.
 
 **Every run.** All ran on entropy, paired: the same seed and data order within each size.
 - h12: 1 GPU, 3815 steps (4B tokens). h16: 4 GPUs, 7630 steps (8B tokens).
@@ -521,7 +524,7 @@ reduces to `(2 + k)·dmodel² + 3·dmodel·dff` (plus `H·dmodel` for a headwise
 ## As built on `ame_gate`
 
 Built 2026-11-27 from the [implementation plan](#implementation-plan) below. Three commits on
-`ame_gate`; nothing pushed, nothing merged into `ame_main`.
+`ame_gate`, merged into `ame_main` on 2026-12-07 by PR #207.
 
 | Commit | What |
 |---|---|
@@ -635,8 +638,9 @@ The new tests:
 
 ## The same gate on the dense model (Maciej, 2026-12-01)
 
-**Status: built on `ame_gate` at `d5551aec`, CPU-tested. h12 and h16 submitted on 4 GPUs
-on LEM on 2026-12-02, pending ([below](#runs-h12-and-h16-on-4-gpus-lem-maciej-2026-12-02)).**
+**Status: built on `ame_gate` at `d5551aec`, CPU-tested, off by default; on `ame_main` since
+2026-12-07 (PR #207). Run from 2026-12-02 to 12-06: at 2⁻⁷, the best LR with and without it,
+the gate ties ([Summary](#summary-implementation-and-testing-2026-12-07)).**
 Maciej asked for `Aelem_sig` on the dense baseline, built as for AME, with a smaller `dff` so
 that the active parameters stay the same.
 
