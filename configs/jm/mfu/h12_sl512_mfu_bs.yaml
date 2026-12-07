@@ -1,4 +1,4 @@
-# MFU batch size ladder, h12 at seq 512: 128 steps at each batch 4..512; no checkpoints, evals or heavy metrics.
+# MFU batch size ladder, h12 at seq 512: 128 steps at each batch 4..512; no checkpoints, periodic evals or heavy metrics.
 defaults:
   - /base_schema
   - ../../_cluster@_here_: lem
@@ -24,7 +24,6 @@ trainer:
     steps: [128, 128, 128, 128, 128, 128, 128]
     final_batch_size: ${common.batch_size}
   eval_interval: 0
-  eval_dataloader: null
 
 infrastructure:
   metric_logger:

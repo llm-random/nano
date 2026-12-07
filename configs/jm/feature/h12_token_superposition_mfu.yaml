@@ -1,6 +1,6 @@
 # Token superposition timing on h12_chinchilla's setup: bags of 6 for steps 0-299, plain next-token
-# for 300-599, in one job; no checkpoints, evals or heavy metrics. Bag steps read 6x the tokens, so
-# the sweep over loader workers per rank shows whether on-the-fly tokenization keeps up.
+# for 300-599, in one job; no checkpoints, periodic evals or heavy metrics. Bag steps read 6x the
+# tokens, so the sweep over loader workers per rank shows whether on-the-fly tokenization keeps up.
 defaults:
   # no /base_schema: `^` sweep keys under trainer are rejected by it (see src/definitions.py)
   - ../../_cluster@_here_: lem
@@ -26,7 +26,6 @@ trainer:
     steps: 300
   profile_timers: true
   eval_interval: 0
-  eval_dataloader: null
   train_dataloader:
     # lem grants 16 CPUs per GPU (cpus_per_gpu in _cluster/lem.yaml, 14 on entropy), so 16 per rank;
     # 14 workers leave one CPU each for the rank's main process and its pin-memory thread

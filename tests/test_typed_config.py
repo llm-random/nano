@@ -202,6 +202,17 @@ def test_nonpositive_base_dmodel_fails_validate():
         validate(cfg)
 
 
+@pytest.mark.parametrize("absent", ["null", "None"])
+def test_missing_eval_dataloader_fails_validate(absent):
+    """Every run reports final_ce, so a config cannot switch the eval loader off.
+    On the CLI `None` is the string "None", which once passed for a loader."""
+    cfg = _compose(
+        "tiny_local", [f"trainer.eval_dataloader={absent}", "trainer.eval_interval=0"]
+    )
+    with pytest.raises(ValueError, match="eval_dataloader must be set"):
+        validate(cfg)
+
+
 @pytest.mark.parametrize(
     "name", ["tiny_local", "exp", "smoketest_fineweb_final_eval_local"]
 )

@@ -25,7 +25,6 @@ trainer:
   kernel_profile: true
   profile_timers: true
   eval_interval: 0
-  eval_dataloader: null
 
 infrastructure:
   metric_logger:

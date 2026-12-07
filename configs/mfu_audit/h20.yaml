@@ -1,8 +1,8 @@
 # h20 on one H100, in the measured-best single-GPU configuration.
 #
-# 30 steps, 512 sequences x 2048 tokens per step (1,048,576 tokens). Eval and
-# checkpointing are off so nothing but the training loop sits inside the timing
-# window.
+# 30 steps, 512 sequences x 2048 tokens per step (1,048,576 tokens). Periodic eval
+# and checkpointing are off so nothing but the training loop sits inside the
+# timing window; final_ce runs after it.
 #
 # The compile/parallelism settings below are the Part 4.4 / 6.3 recipe from
 # documents/notes/training_efficiency.md, measured at 46.4% MFU on this exact
@@ -49,7 +49,6 @@ trainer:
   learning_rate: 0.000244140625 # 2^-12
   gradient_accumulation_steps: 32 # micro-batch 16, the probed value for h20
   eval_interval: 0
-  eval_dataloader: null
   distributed: null # single-GPU only -- see the header
   autocast_bf16: true
   compile_loss: true

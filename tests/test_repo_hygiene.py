@@ -580,9 +580,9 @@ def test_no_config_writes_a_bare_none():
     .to() on one of its characters -- after training had finished, and before the final
     checkpoint was written.
 
-    The trainer now normalises a str eval_dataloader to None, so this is belt and
+    validate() and the trainer now refuse a str eval_dataloader, so this is belt and
     braces: it keeps the configs honest about what they mean, and catches the same
-    mistake on a key that has no such normalisation.
+    mistake on a key that has no such check.
     """
     offenders = []
     for path in _tracked("configs"):

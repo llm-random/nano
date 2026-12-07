@@ -176,8 +176,7 @@ class TrainerSchema:
     checkpoint: CheckpointSchema = field(default_factory=CheckpointSchema)
     distributed: Optional[DistributedSchema] = MISSING
     batch_size_warmup: Optional[BatchSizeWarmupSchema] = MISSING
-    # Dataloaders are dataset-world `_target_` trees (out of scope this round);
-    # eval_dataloader is null in the audit configs that switch eval off.
+    # Dataloaders are dataset-world `_target_` trees (out of scope this round).
     train_dataloader: Any = MISSING
     eval_dataloader: Any = MISSING
     # Off is steps: 0, not null: the CLI cannot fill a null structured node.
@@ -360,6 +359,12 @@ def validate(cfg) -> None:
     check(
         t.n_eval_steps >= 0,
         f"trainer.n_eval_steps must be >= 0, got {t.n_eval_steps!r}",
+    )
+    # A str is YAML's bare `None`; every run ends with final_ce on this loader.
+    check(
+        t.eval_dataloader is not None and not isinstance(t.eval_dataloader, str),
+        f"trainer.eval_dataloader must be set, got {t.eval_dataloader!r}: every run "
+        "reports final_ce on it; switch periodic eval off with eval_interval: 0",
     )
 
     scheduler_schema = SCHEDULER_SCHEMAS.get(t.scheduler._target_)

@@ -12,6 +12,7 @@ between a clear error and a lost run.
 
 import pytest
 import torch
+import torch.nn.functional as F
 from omegaconf import OmegaConf
 
 from src.core.trainer import Trainer
@@ -91,13 +92,12 @@ def test_final_only_types_are_a_subset_of_supported():
 # eval_interval.
 
 
-def _post_init_with(eval_interval, next_step, eval_dataloader=None):
+def _post_init_with(eval_interval, next_step, eval_dataloader=()):
     """Run Trainer.__attrs_post_init__ against the smallest object that satisfies it."""
 
     class Stub:
         __attrs_post_init__ = Trainer.__attrs_post_init__
         _validate_save_type = Trainer._validate_save_type
-        final_eval = Trainer.final_eval
         SUPPORTED_SAVE_TYPES = Trainer.SUPPORTED_SAVE_TYPES
         FINAL_ONLY_SAVE_TYPES = Trainer.FINAL_ONLY_SAVE_TYPES
 
@@ -113,7 +113,7 @@ def _post_init_with(eval_interval, next_step, eval_dataloader=None):
 
 
 def test_resuming_with_eval_disabled_does_not_divide_by_zero():
-    """eval_interval: 0 plus a resume must not raise -- 31 configs ship that way."""
+    """eval_interval: 0 plus a resume must not raise -- the profile configs ship that way."""
     stub = _post_init_with(eval_interval=0, next_step=10)
     assert stub.start_step == 10
     assert stub.step == 9
@@ -150,21 +150,6 @@ def test_starting_from_scratch_skips_nothing():
     stub = _post_init_with(eval_interval=0, next_step=0)
     assert stub.start_step == 0
     assert stub.step == -1
-
-
-def test_resuming_with_a_loader_but_eval_off_does_not_divide_by_zero():
-    """No shipped config pairs eval_interval: 0 with a live eval_dataloader, but the
-    guard has to cover it: without the eval_interval check the division still runs and
-    still raises, and nothing else in the suite would notice."""
-
-    class CountingLoader:
-        def __iter__(self):
-            return iter(range(1000))
-
-    stub = _post_init_with(
-        eval_interval=0, next_step=10, eval_dataloader=CountingLoader()
-    )
-    assert stub.start_step == 10
 
 
 # ---------------------------------------------------------------------------
@@ -228,8 +213,7 @@ class _FinalEvalStub:
         self, loader, max_samples, n_eval_steps=2, gradient_accumulation_steps=1
     ):
         self.eval_dataloader = loader
-        if loader is not None:
-            loader.dataset = type("D", (), {"max_samples": max_samples})()
+        loader.dataset = type("D", (), {"max_samples": max_samples})()
         self.n_eval_steps = n_eval_steps
         self.gradient_accumulation_steps = gradient_accumulation_steps
         self.device = torch.device("cpu")
@@ -237,9 +221,11 @@ class _FinalEvalStub:
         self.model = torch.nn.Linear(2, 2)
         self.seen = 0
 
-    def calculate_loss(self, batch):
+    def _final_eval_ce_sum(self, batch):
+        # The k-th batch scores a mean loss of k over its target tokens.
         self.seen += 1
-        return type("L", (), {"reported_loss": torch.tensor(float(self.seen))})()
+        n_tokens = batch.shape[0] * (batch.shape[1] - 1)
+        return torch.tensor(float(self.seen) * n_tokens, dtype=torch.float64), n_tokens
 
 
 class _Loader(list):
@@ -264,12 +250,6 @@ def test_final_eval_does_not_hang_on_an_uncapped_stream():
     stub = _FinalEvalStub(_batches(100), max_samples=None, n_eval_steps=3)
     stub.final_eval()
     assert stub.seen == 3, f"read {stub.seen} batches instead of n_eval_steps"
-
-
-def test_final_eval_is_a_no_op_without_an_eval_dataloader():
-    stub = _FinalEvalStub(None, max_samples=None)
-    stub.final_eval()
-    assert stub.metric_logger.logged == {}
 
 
 def test_final_eval_puts_the_model_in_eval_mode():
@@ -299,26 +279,20 @@ def test_train_runs_the_final_eval_before_saving():
 
 
 # ---------------------------------------------------------------------------
-# `eval_dataloader: None` is a string.
+# Every run ends with final_ce, so a trainer without an eval dataloader is refused.
 #
-# YAML's null is `null` or `~`; a bare `None` is the three-letter string. 37 shipped
-# configs switch eval off with `eval_dataloader: None`, so the trainer gets "None".
-# That string is not None and does have __iter__, so it satisfied every "is there a
-# dataloader" guard, and final_eval -- which runs after the last step and *before* the
-# final checkpoint -- iterated its characters and raised AttributeError on 'N'.to().
-# Every PC run in the repo would have trained to completion and then died unsaved.
-# __attrs_post_init__ now normalises a str to None.
+# YAML's null is `null` or `~`; a bare `None` is the three-letter string, which once
+# passed for a loader until final_eval called .to() on its characters. Both are
+# refused at construction, before any training, rather than skipped at the end.
 
 
-@pytest.mark.parametrize("sentinel", ["None", "null", "~", ""])
-def test_a_string_eval_dataloader_is_normalised_to_none(sentinel):
-    stub = _post_init_with(eval_interval=0, next_step=0, eval_dataloader=sentinel)
-    assert stub.eval_dataloader is None
+@pytest.mark.parametrize("absent", [None, "None", "null", "~", ""])
+def test_a_missing_eval_dataloader_is_refused(absent):
+    with pytest.raises(ValueError, match="final_ce"):
+        _post_init_with(eval_interval=0, next_step=0, eval_dataloader=absent)
 
 
-def test_a_real_eval_dataloader_survives_normalisation():
-    """The normalisation must not reach anything that is actually a dataloader."""
-
+def test_a_real_eval_dataloader_is_kept():
     class Loader:
         def __iter__(self):
             return iter(range(3))
@@ -326,23 +300,6 @@ def test_a_real_eval_dataloader_survives_normalisation():
     loader = Loader()
     stub = _post_init_with(eval_interval=2, next_step=0, eval_dataloader=loader)
     assert stub.eval_dataloader is loader
-
-
-@pytest.mark.parametrize("absent", [None, "None"])
-def test_final_eval_is_a_no_op_after_a_string_eval_dataloader(absent):
-    """Construct exactly as a shipped config does, then run the whole final_eval.
-
-    This is the end-to-end shape of the bug: `eval_dataloader: None` in YAML, a trainer
-    built from it, and final_eval reached after the last step. The stub carries no
-    model, device, calculate_loss or metric_logger, so anything past the guard raises
-    AttributeError -- which is the assertion. Before the fix it raised
-    "'str' object has no attribute 'to'" here.
-
-    final_eval runs before save_final_checkpoint, so anything it raises costs the whole
-    run's output, not just the metric.
-    """
-    stub = _post_init_with(eval_interval=0, next_step=0, eval_dataloader=absent)
-    stub.final_eval()  # must not raise
 
 
 # ---------------------------------------------------------------------------
@@ -361,9 +318,11 @@ def _sized_stub(sizes, losses, gradient_accumulation_steps=1):
         gradient_accumulation_steps=gradient_accumulation_steps,
     )
     seen = iter(losses)
-    stub.calculate_loss = lambda batch: type(
-        "L", (), {"reported_loss": torch.tensor(next(seen))}
-    )()
+    # Each batch is size x 2 tokens, so size target tokens.
+    stub._final_eval_ce_sum = lambda batch: (
+        torch.tensor(next(seen) * batch.shape[0], dtype=torch.float64),
+        batch.shape[0],
+    )
     return stub
 
 
@@ -379,14 +338,61 @@ def test_final_ce_weights_each_batch_by_its_size():
     assert stub.metric_logger.logged["final_ce"] == pytest.approx(2.0)
 
 
-def test_final_ce_skips_batches_too_short_to_chunk():
-    """calculate_loss divides by gradient_accumulation_steps however many chunks it got.
+# ---------------------------------------------------------------------------
+# final_ce is fp32 cross-entropy of the model's logits, summed per token.
 
-    A batch of 2 split 4 ways yields 2 chunks, each divided by 4, so the loss comes back
-    at half its true value. Folding that into final_ce would bias the number down with
-    nothing to show for it; the stub batch is dropped and warned about instead, leaving
-    the full batch's 1.0.
+
+class _Bf16Logits(torch.nn.Module):
+    """Token -> bf16 logits, the dtype FSDP2's mixed precision hands the loss."""
+
+    def __init__(self, vocab):
+        super().__init__()
+        self.embed = torch.nn.Embedding(vocab, vocab)
+        self.embed.weight.data.mul_(3)
+
+    def forward(self, input_ids):
+        return self.embed(input_ids).bfloat16()
+
+
+class _RealCeStub(_FinalEvalStub):
+    """final_eval with the real per-token loss, on a model that outputs bf16 logits."""
+
+    _final_eval_ce_sum = Trainer._final_eval_ce_sum
+    _preprocess_input = Trainer._preprocess_input
+    _forward_ctx = Trainer._forward_ctx
+    autocast_bf16 = False
+
+    def __init__(self, loader, gradient_accumulation_steps, vocab=50):
+        super().__init__(
+            loader,
+            max_samples=sum(batch.shape[0] for batch in loader),
+            gradient_accumulation_steps=gradient_accumulation_steps,
+        )
+        self.model = _Bf16Logits(vocab)
+
+
+def test_final_ce_is_fp32_cross_entropy_of_the_bf16_logits():
+    """Only the logits are bf16; a bf16 per-batch mean is off by up to half a bf16 step.
+
+    The last batch of 2, split 4 ways, is 2 chunks; summing per token scores it exactly.
     """
-    stub = _sized_stub([8, 2], [1.0, 6.0], gradient_accumulation_steps=4)
+    torch.manual_seed(0)
+    loader = _Loader(torch.randint(0, 50, (size, 9)) for size in (8, 8, 2))
+    stub = _RealCeStub(loader, gradient_accumulation_steps=4)
     stub.final_eval()
-    assert stub.metric_logger.logged["final_ce"] == pytest.approx(1.0)
+
+    loss_sum, n_tokens, bf16_means = 0.0, 0, []
+    with torch.no_grad():
+        for batch in loader:
+            logits = stub.model(batch[:, :-1]).flatten(0, -2)
+            targets = batch[:, 1:].reshape(-1)
+            loss_sum += F.cross_entropy(
+                logits.double(), targets, reduction="sum"
+            ).item()
+            n_tokens += targets.numel()
+            bf16_means.append(F.cross_entropy(logits, targets).item())
+    expected = loss_sum / n_tokens
+    assert stub.metric_logger.logged["final_ce"] == pytest.approx(expected, abs=1e-6)
+    # The check can tell: the bf16 batch means land well away from the exact value.
+    bf16_ce = sum(m * b.shape[0] for m, b in zip(bf16_means, loader)) / 18
+    assert abs(bf16_ce - expected) > 1e-4

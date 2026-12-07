@@ -16,6 +16,7 @@ common:
 cluster_switch:
   # 2-file FineWeb copy the job script makes (_cluster/lem_probe.yaml); the fallback only satisfies run_exp's laptop check
   train_path_fineweb: ${oc.env:FINEWEB_SUBSET,/set/by/the/job/script}
+  eval_path_fineweb: ${oc.env:FINEWEB_SUBSET,/set/by/the/job/script}
 
 trainer:
   # measured as the pre-2026-12-03 baseline (nano.yaml now defaults to true)
@@ -30,7 +31,10 @@ trainer:
   kernel_profile: true
   profile_timers: true
   eval_interval: 0
-  eval_dataloader: null
+  eval_dataloader:
+    dataset:
+      # same holdout_rows as train_dataloader, so the two slices of the subset are disjoint
+      holdout_rows: 8192
   train_dataloader:
     dataset:
       # the 2-file subset has ~195k rows, fewer than the default 262144

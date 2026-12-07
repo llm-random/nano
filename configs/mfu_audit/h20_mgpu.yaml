@@ -1,7 +1,7 @@
 # h20 on 1-4 H100s in the measured-best FSDP2 configuration.
 #
 # The multi-GPU counterpart of h20.yaml. Same workload -- 30 steps, 512
-# sequences x 2048 tokens, eval and checkpointing off -- but FSDP2 is kept and
+# sequences x 2048 tokens, periodic eval and checkpointing off -- but FSDP2 is kept and
 # the compile scope is the one that pairs with it.
 #
 # h20.yaml sets `distributed: null`, which is correct for the single-GPU recipe
@@ -54,7 +54,6 @@ trainer:
   learning_rate: 0.000244140625 # 2^-12
   gradient_accumulation_steps: 32 # micro-batch 16 at 1 GPU; see the header
   eval_interval: 0
-  eval_dataloader: null
   scheduler:
     warmup_steps: 10
 

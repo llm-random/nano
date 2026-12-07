@@ -32,6 +32,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Logit rows cast to fp32 at once in final_eval: ~1.6 GB per copy at a 50k vocab.
+FINAL_CE_ROWS = 8192
+
 
 @contextmanager
 def preserved_rng_state(device: torch.device):
@@ -208,17 +211,12 @@ class Trainer:
         self.device = next(self.model.parameters()).device
         self._moe_layers = [m for m in self.model.modules() if isinstance(m, MoE)]
 
-        # A bare `None` in YAML is the *string* "None" -- YAML's null is `null` or `~`.
-        # 37 shipped configs switch eval off with `eval_dataloader: None`, so without
-        # this the attribute arrives as a str, which is not None and does have
-        # __iter__, and so passes for a dataloader until something calls .to() on one
-        # of its characters. Normalise once, here, so every later check is `is None`.
-        if isinstance(self.eval_dataloader, str):
-            logger.info(
-                f"eval_dataloader is the string {self.eval_dataloader!r}, which YAML "
-                "produces for a bare `None`; treating it as no eval dataloader."
+        # Every run ends with final_ce; a str is YAML's bare `None`, not a loader.
+        if self.eval_dataloader is None or isinstance(self.eval_dataloader, str):
+            raise ValueError(
+                f"eval_dataloader is {self.eval_dataloader!r}: every run reports "
+                "final_ce on it; switch periodic eval off with eval_interval: 0."
             )
-            self.eval_dataloader = None
 
         # Not built here. Resuming used to wind this forward by
         # (start_step - 1) // eval_interval * n_eval_steps batches, because one iterator
@@ -564,10 +562,6 @@ class Trainer:
         consume the model -- rewriting its parameters, or dropping them off rank 0 --
         so a score taken afterwards would be of whatever the save left behind.
         """
-        if self.eval_dataloader is None:
-            logger.info("No eval dataloader; skipping the final eval.")
-            return
-
         dataset = getattr(self.eval_dataloader, "dataset", None)
         max_samples = getattr(dataset, "max_samples", None)
         batches = iter(self.eval_dataloader)
@@ -588,25 +582,16 @@ class Trainer:
         # the ranks get within one sample of each other but not exactly the same number,
         # so a mean of means is weighted wrong on both counts.
         loss_sum = torch.zeros((), device=self.device, dtype=torch.float64)
+        n_tokens = torch.zeros((), device=self.device, dtype=torch.float64)
         n_samples = torch.zeros((), device=self.device, dtype=torch.float64)
-        skipped = 0
         with torch.no_grad():
             for batch in batches:
-                size = batch.shape[0]
-                if size % self.gradient_accumulation_steps:
-                    # calculate_loss splits the batch into gradient_accumulation_steps
-                    # chunks and divides each chunk's loss by that same number. On a
-                    # batch too short to fill every chunk it produces fewer chunks and
-                    # still divides by the full count, so the loss comes back
-                    # proportionally too low. Skipping the stub is better than folding a
-                    # known-wrong number into final_ce; with max_samples a multiple of
-                    # the batch size, which the shipped config is, there is no stub.
-                    skipped += size
-                    continue
-                batch = batch.to(self.device)
-                loss_metrics = self.calculate_loss(batch)
-                loss_sum += loss_metrics.reported_loss.detach().double() * size
-                n_samples += size
+                batch_loss, batch_tokens = self._final_eval_ce_sum(
+                    batch.to(self.device)
+                )
+                loss_sum += batch_loss
+                n_tokens += batch_tokens
+                n_samples += batch.shape[0]
                 self.metric_logger.flush_accumulated_metrics()
         self.metric_logger.set_step(saved_step)
 
@@ -615,23 +600,39 @@ class Trainer:
         # across ranks can easily produce.
         if dist.is_initialized():
             dist.all_reduce(loss_sum, op=dist.ReduceOp.SUM)
+            dist.all_reduce(n_tokens, op=dist.ReduceOp.SUM)
             dist.all_reduce(n_samples, op=dist.ReduceOp.SUM)
 
         if n_samples.item() == 0:
             logger.warning("Final eval produced no batches; not logging final_ce.")
             return
 
-        if skipped:
-            logger.warning(
-                f"Final eval skipped {skipped} samples in batches too short to fill "
-                f"gradient_accumulation_steps={self.gradient_accumulation_steps}; set "
-                f"max_samples to a multiple of the batch size to score all of them."
-            )
-
-        final_ce = (loss_sum / n_samples).item()
+        final_ce = (loss_sum / n_tokens).item()
         logger.info(f"final_ce over {int(n_samples.item())} samples: {final_ce}")
         self.metric_logger.log("final_ce", final_ce)
         self.metric_logger.flush()
+
+    def _final_eval_ce_sum(self, batch):
+        """Summed fp32 cross-entropy over the target tokens of `batch`, and their count.
+
+        Not calculate_loss: under FSDP2 the logits are bf16, so its per-batch mean is a
+        bf16 scalar. Here only the logits are bf16; the softmax and the sums are not.
+        """
+        loss_sum = torch.zeros((), device=self.device, dtype=torch.float64)
+        n_tokens = 0
+        # Training's micro-batches, so the forward fits wherever training did.
+        for chunk in batch.chunk(self.gradient_accumulation_steps):
+            input_ids, target_ids = self._preprocess_input(chunk)
+            with self._forward_ctx():
+                logits = self.model(input_ids).flatten(0, -2)
+            targets = target_ids.reshape(-1).long()
+            for rows, row_targets in zip(
+                logits.split(FINAL_CE_ROWS), targets.split(FINAL_CE_ROWS)
+            ):
+                row_loss = F.cross_entropy(rows.float(), row_targets, reduction="sum")
+                loss_sum += row_loss.double()
+            n_tokens += targets.numel()
+        return loss_sum, n_tokens
 
     def save_final_checkpoint(self):
         """Write the checkpoint that is produced once, when training ends.

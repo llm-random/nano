@@ -774,52 +774,6 @@ def test_a_fineweb_run_reaches_final_ce_over_exactly_the_fixed_set():
     ), f"final_ce did not cover exactly max_samples=8 samples:\n{log[-2000:]}"
 
 
-@needs_local_data
-def test_a_run_with_eval_switched_off_still_finishes():
-    """`eval_dataloader: None`, as 37 shipped configs write it, straight through main.py.
-
-    This is the blocker: the string "None" passed every guard, final_eval iterated its
-    characters, and the run died on `'N'.to(device)` after the last step and before the
-    final checkpoint. Nothing in the suite drove a trainer from a config that switches
-    eval off, so nothing saw it.
-    """
-    import subprocess
-    import sys
-
-    env = dict(
-        os.environ,
-        WORLD_SIZE="1",
-        RANK="0",
-        LOCAL_RANK="0",
-        MASTER_ADDR="127.0.0.1",
-        MASTER_PORT=str(free_port()),
-    )
-    result = subprocess.run(
-        [
-            sys.executable,
-            "main.py",
-            "--config-path",
-            "configs",
-            "--config-name",
-            "smoketest_fineweb_final_eval_local",
-            # A plain assignment puts the *string* "None" in the Any-typed schema
-            # field -- the old `~key` + `+key=None` dance is gone because typed
-            # nodes (src/definitions.py) do not support deletion.
-            "trainer.eval_dataloader=None",
-            "trainer.eval_interval=0",
-        ],
-        cwd=REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=900,
-    )
-    log = result.stdout + result.stderr
-    assert result.returncode == 0, f"the run failed:\n{log[-3000:]}"
-    assert "skipping the final eval" in log, f"final_eval did not skip:\n{log[-2000:]}"
-    assert "has no attribute 'to'" not in log
-
-
 def test_a_dataset_builds_without_launcher_env(monkeypatch):
     """A dataloader outside main.py (a probe, a notebook) must not need WORLD_SIZE.
 
