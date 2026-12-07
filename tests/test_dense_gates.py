@@ -916,8 +916,9 @@ def test_matched_gated_dense_has_the_standard_dense_models_active_parameters(h):
 # ---------------------------------------------------------------------------
 # The LR checks (Maciej, 2026-12-02): the gated dense and the gated AME model one LR
 # step either side of their LR. At h12 on LEM, one GPU each, around 2^-8: the gated
-# AME config on LEM is configs/standard/ame_h12.yaml with the gate and dff 3072, as
-# the entropy screen's h12_Aelem_sig.yaml is there. At h16 on Helios, one node of 4
+# AME config on LEM is configs/standard/ame_h12.yaml with the gate and dff 3072 (since
+# recipe v5, 2026-12-07, that file itself but for its names), as the entropy screen's
+# h12_Aelem_sig.yaml is there. At h16 on Helios, one node of 4
 # GPUs each, around dense's 2^-9 and AME's 2^-8: the Helios bases are the LEM gated
 # dense 4-GPU config and the entropy screen arm, on another cluster. Each LR variant is
 # its base but for the LR; an edge-rule variant, one step past a grid edge, may also have
@@ -973,13 +974,12 @@ def test_a_helios_lr_check_base_is_its_twin_on_another_cluster(helios, twin):
     check_point(OmegaConf.to_container(cfg, resolve=False))  # run_exp's check
 
 
-def test_the_gated_ame_h12_config_on_lem_is_the_standard_one_but_for_the_gate():
+def test_the_gated_ame_h12_config_on_lem_is_the_standard_v5_one_but_for_its_names():
+    """Written as standard v4 plus the gate and dff 3072 (2026-12-02); recipe v5
+    (2026-12-07) made that model the standard one, so only the names differ."""
     a = OmegaConf.to_container(_compose("ame_gate", "ame_h12_Aelem_sig"), resolve=False)
     b = OmegaConf.to_container(_compose("standard", "ame_h12"), resolve=False)
     assert set(_differences(a, b)) == {
-        "common.dff",
-        "common.attention.ame.read_gate",
-        "common.attention.ame.gate_activation",
         "infrastructure.slurm.job-name",
         "infrastructure.metric_logger.name",
         "infrastructure.metric_logger.tags",

@@ -636,10 +636,15 @@ def test_matched_gated_ame_has_the_dense_models_active_parameters(h):
     for (read_gate, output_gate), (k, percent) in MATCHING_TABLE.items():
         dff = 32 * round((26 - 2 * k) * h / 3)
         assert dff == MATCHED_DFF[k][h]
-        overrides = [f"common.dff={dff}"]
-        for key, value in (("read_gate", read_gate), ("output_gate", output_gate)):
-            if value != "none":
-                overrides.append(f"++common.attention.ame.{key}={value}")
+        # Recipe v5 ships A elementwise under sigmoid: set both gates every time,
+        # and drop the activation where both are off (it applies only to a gate).
+        overrides = [
+            f"common.dff={dff}",
+            f"++common.attention.ame.read_gate={read_gate}",
+            f"++common.attention.ame.output_gate={output_gate}",
+        ]
+        if (read_gate, output_gate) == ("none", "none"):
+            overrides.append("~common.attention.ame.gate_activation")
         cfg, ame = _standard(f"ame_h{h}", overrides)
         layers = _ame_layers(ame)
         assert len(layers) == h
@@ -653,11 +658,22 @@ def test_matched_gated_ame_has_the_dense_models_active_parameters(h):
     assert not mismatched, f"(measured %, the doc's %) at h{h}: {mismatched}"
 
 
-def test_the_shipped_v4_config_reproduces_its_own_accounting():
-    """The anchor the table reproduces: v4's comment in ame_h16.yaml, +590,336."""
+def test_the_shipped_v5_config_reproduces_its_own_accounting():
+    """The anchors the table reproduces: v5's comment in ame_h16.yaml, +66,048
+    (A elementwise under sigmoid, k = 1), and v4's before it, +590,336 (no gate,
+    k = 0)."""
     cfg, ame = _standard("ame_h16")
     _, dense = _standard("dense_h16")
-    assert cfg.common.dff == MATCHED_DFF[0][16]
+    assert cfg.common.dff == MATCHED_DFF[1][16]
+    gates = {(m.read_gate, m.output_gate, m.gate_activation) for m in _ame_layers(ame)}
+    assert gates == {("elementwise", "none", "sigmoid")}
+    assert _active_parameters(ame) - _active_parameters(dense) == 66_048
+    v4 = [
+        f"common.dff={MATCHED_DFF[0][16]}",
+        "common.attention.ame.read_gate=none",
+        "~common.attention.ame.gate_activation",
+    ]
+    _, ame = _standard("ame_h16", v4)
     assert _active_parameters(ame) - _active_parameters(dense) == 590_336
 
 

@@ -38,16 +38,18 @@ infrastructure:
     job-name: std_ame_h16_4g
     # About 4 h on LEM, an estimate: 1.689 s/step on entropy, +3.5% on LEM and
     # for the standard recipe (as the h20 smoke against the same report), +5%
-    # for the v4 dff, +4% for evals.
+    # for the v4 dff, +4% for evals. v5 ran 1.0% slower per step than v4 (the
+    # h16 gate screen on entropy, 4 GPUs).
     time: "0-08:00:00"
   metric_logger:
-    name: std_ame_h16_lr8_v4_4gpu
+    name: std_ame_h16_lr8_v5_4gpu
     tags:
       - ame
       - h16
       - standard
-      - standard_v4
+      - standard_v5
       - bank_lr4
       - bank_std1e4
       - dff_matched
+      - gate_Aelem_sig
       - 4gpu

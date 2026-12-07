@@ -36,15 +36,16 @@ infrastructure:
   slurm:
     gres: gpu:hopper:4 # one whole LEM node; LEM's gres syntax
     job-name: std_ame_h20_4g
-    time: "1-00:00:00" # about 14 h on LEM (smoke 2.96 s/step, +5% for the v4 dff), plus margin
+    time: "1-00:00:00" # about 14 h on LEM (smoke 2.96 s/step at the v3 dff, which v5 has again; +2% for the gate), plus margin
   metric_logger:
-    name: std_ame_h20_lr8_v4_4gpu
+    name: std_ame_h20_lr8_v5_4gpu
     tags:
       - ame
       - h20
       - standard
-      - standard_v4
+      - standard_v5
       - bank_lr4
       - bank_std1e4
       - dff_matched
+      - gate_Aelem_sig
       - 4gpu
