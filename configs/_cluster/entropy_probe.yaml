@@ -1,0 +1,26 @@
+# entropy (h100) + scripts/node_probe.sh before training (MFU debugging): GPU clocks/power, CPU/NUMA layout, GEMM/NCCL/launch
+# probes, then a clocks/CPU sampler for the rest of the job; and a 2-file FineWeb copy in /tmp ($FINEWEB_SUBSET) that
+# the profile configs train on. The script restates entropy.yaml's: lists replace on merge.
+defaults:
+  - entropy
+  - _self_
+
+infrastructure:
+  script:
+    - '${export_env_variables_placeholders:}'
+    - 'export PROJECT_HOME_PATH=/storage_nvme_4/nano/pretraining'
+    - 'export HF_HOME=$PROJECT_HOME_PATH/hf_cache'
+    - 'export HF_DATASETS_TRUST_REMOTE_CODE=1'
+    - 'export HYDRA_FULL_ERROR=1'
+    - 'export PIXI_HOME=$PROJECT_HOME_PATH/$USER/pixi'
+    - 'export PATH="$HOME/.pixi/bin:$PATH"'
+    - 'export XDG_DATA_HOME="$PIXI_HOME/data"'
+    - 'export XDG_CACHE_HOME="$PIXI_HOME/cache"'
+    - 'export XDG_STATE_HOME="$PIXI_HOME/state"'
+    - 'cd "$PIXI_HOME"'
+    - 'eval "$(pixi shell-hook)"'
+    - 'cd -'
+    - 'bash scripts/node_probe.sh'
+    - 'export FINEWEB_SUBSET=/tmp/fineweb_subset_$SLURM_JOB_ID'
+    - 'trap ''rm -rf "$FINEWEB_SUBSET"'' EXIT'
+    - 'bash scripts/fineweb_subset.sh /storage_nvme_4/llm-random/datasets/fineweb/train "$FINEWEB_SUBSET" 2 || exit 1'

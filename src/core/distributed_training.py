@@ -64,7 +64,9 @@ def setup_fsdp2_model(model, fsdp_config):
         "mp_policy": MixedPrecisionPolicy(
             param_dtype=torch.bfloat16,
             reduce_dtype=torch.float32,
-        )
+        ),
+        # reshard_once_per_step: params stay gathered across micro-steps; Trainer reshards on the last one
+        "reshard_after_forward": not fsdp_config.get("reshard_once_per_step", False),
     }
 
     for module in model.modules():

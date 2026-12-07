@@ -1,3 +1,4 @@
+import gc
 import itertools
 import os
 import random
@@ -385,6 +386,7 @@ class Trainer:
             # into a stream no aggregator could split -- and scripts/kprof_agg.py
             # would read N x every kernel's time.
             if int(os.environ.get("RANK", 0)) == 0:
+                cpu_rows = []
                 for ka in self._kprof.key_averages():
                     # With CPU activity recorded, key_averages() holds both the
                     # operators and the kernels they launch, and an operator can
@@ -414,10 +416,30 @@ class Trainer:
                             f"kprof_op: cuda_total={total_us:.0f} self={self_us:.0f} "
                             f"count={ka.count} name={ka.key}"
                         )
+                    if not is_kernel:
+                        cpu_rows.append(ka)
+                # Host time: a `section:` range's self_cpu is Python outside any op (profiler overhead inflates all rows).
+                cpu_rows.sort(key=lambda ka: ka.self_cpu_time_total, reverse=True)
+                for ka in cpu_rows[:60]:
+                    logger.info(
+                        f"kprof_cpu: self_cpu={ka.self_cpu_time_total:.0f} "
+                        f"cpu_total={ka.cpu_time_total:.0f} count={ka.count} name={ka.key}"
+                    )
             self._kprof = None
+
+    def _gc_timing(self, phase, info):
+        """gc.callbacks hook: time in cyclic GC goes to the timers line as gc (ms) and gc_full (gen-2 runs)."""
+        if phase == "start":
+            self._gc_t0 = time.perf_counter()
+            return
+        host = self._timers._host
+        host["gc"] = host.get("gc", 0.0) + (time.perf_counter() - self._gc_t0) * 1e3
+        host["gc_full"] = host.get("gc_full", 0.0) + (info["generation"] == 2)
 
     def train(self):
         self._timers = LoopTimers(self.profile_timers)
+        if self.profile_timers and self._gc_timing not in gc.callbacks:
+            gc.callbacks.append(self._gc_timing)
         batches = iter(self._batches_from_start_step())
         for step in range(self.start_step, self.n_steps):
             self._kernel_profile_tick(step)
@@ -485,7 +507,8 @@ class Trainer:
                 # so these are worth keeping per rank rather than silencing.
                 logger.info(
                     f"timers_ms: rank={int(os.environ.get('RANK', 0))} "
-                    f"step={step} {parts} step_total={step_total:.1f}"
+                    f"step={step} {parts} step_total={step_total:.1f} "
+                    f"gc={sections.get('gc', 0.0):.1f} gc_full={sections.get('gc_full', 0.0):.0f}"
                 )
 
             if self._should_save_checkpoint:
@@ -735,6 +758,13 @@ class Trainer:
         log_probs = F.log_softmax(predicted_ids, dim=-1)
         return -log_probs.gather(-1, target_ids.long()).mean()
 
+    def _fsdp2_reshard_once_per_step(self) -> bool:
+        """fsdp2.reshard_once_per_step: all-gather params and reduce grads once per step, not every micro-step."""
+        fsdp2 = (self.distributed or {}).get("fsdp2") or {}
+        return isinstance(self.model, FSDPModule) and bool(
+            fsdp2.get("reshard_once_per_step", False)
+        )
+
     def calculate_loss(
         self, batch, n_chunks: Optional[int] = None, bag_size: int = 1
     ) -> LossMetrics:
@@ -775,6 +805,7 @@ class Trainer:
         total_losses = []
         reported_losses = []
         moe_step_stats = []
+        once_per_step = self.model.training and self._fsdp2_reshard_once_per_step()
         in_flight = _to_device(chunks[0])
         for i in range(len(chunks)):
             if bag_size == 1:
@@ -783,6 +814,11 @@ class Trainer:
                 input_ids, target_ids = self._preprocess_bags(in_flight, bag_size)
             if self.model.training:
                 self._update_processed_tokens(input_ids, bag_size)
+            if once_per_step:
+                # unsharded grads accumulate in fp32 (reduce_dtype) until the last micro-step syncs
+                last = i == len(chunks) - 1
+                self.model.set_requires_gradient_sync(last)
+                self.model.set_reshard_after_backward(last)
 
             with self._timers.gpu("forward"):
                 loss, reported_loss = _hack_for_python_garbage_collection(

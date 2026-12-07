@@ -1,0 +1,54 @@
+# h12_entropy_profile_ws2_mb16 with fsdp2.reshard_once_per_step: params all-gathered and grads reduced once per step
+# instead of every micro-step; checks the 2-GPU (NCCL) path of the option.
+defaults:
+  - /base_schema
+  - ../../_cluster@_here_: entropy_probe
+  - ../../_model/h_balanced@_here_: h12
+  - ../../_trainer@_here_: nano
+  - ../../_dataset@_here_: fineweb
+  - ../../_checkpoints@_here_: none
+  - ../../_misc@_here_: default
+  - _self_
+
+common:
+  sequence_length: 1024
+  batch_size: 128
+
+cluster_switch:
+  # 2-file FineWeb copy the job script makes (_cluster/entropy_probe.yaml); the fallback only satisfies run_exp's laptop check
+  train_path_fineweb: ${oc.env:FINEWEB_SUBSET,/set/by/the/job/script}
+
+trainer:
+  distributed:
+    fsdp2:
+      reshard_once_per_step: true
+  # micro 16 x 1024 per GPU: 4 chunks of batch 128 over 2 GPUs (only 3 h100a GPUs are free, so not helios's 4)
+  gradient_accumulation_steps: 4
+  # kernel profile at steps 12-13, timers_ms every step; node probe lines (scripts/node_probe.sh) are in the slurm log
+  n_steps: 200
+  learning_rate: 10
+  kernel_profile: true
+  profile_timers: true
+  eval_interval: 0
+  eval_dataloader: null
+  train_dataloader:
+    dataset:
+      # the 2-file subset has ~195k rows, fewer than the default 262144
+      holdout_rows: 8192
+
+infrastructure:
+  metric_logger:
+    name: h12_entropy_profile_ws2_mb16_once
+    heavy_metrics_calculation_interval: 0
+    tags:
+      - nano
+      - h12
+      - qk_norm
+      - jm_mfu_benchmarking
+      - cluster_mfu_profile
+      - dense
+
+  slurm:
+    time: "00:15:00"
+    gres: gpu:2
+    job-name: ${infrastructure.metric_logger.name}

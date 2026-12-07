@@ -24,6 +24,8 @@ trainer:
 
   distributed:
     fsdp2:
+      # Gather params / reduce grads once per step, not per micro-step: helios h12 micro 16 MFU 13.6% -> 25.7%.
+      reshard_once_per_step: true
       modules_to_shard:
         - ${model.embedding._target_}
         - ${model.encoder.block_fn._target_}

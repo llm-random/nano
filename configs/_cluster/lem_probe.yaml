@@ -1,0 +1,28 @@
+# lem + scripts/node_probe.sh before training (MFU debugging): GPU clocks/power, CPU/NUMA layout, GEMM/NCCL/launch
+# probes, then a clocks/CPU sampler for the rest of the job; and a 2-file FineWeb copy on node-local disk ($FINEWEB_SUBSET) that
+# the profile configs train on. The script restates lem.yaml's: lists replace on merge.
+defaults:
+  - lem
+  - _self_
+
+infrastructure:
+  script:
+    - '${export_env_variables_placeholders:}'
+    - 'export PROJECT_HOME_PATH=/lustre/pd03/plgrid/plgllmefficont3/nano/pretraining'
+    - 'export HF_HOME=$PROJECT_HOME_PATH/hf_cache'
+    - 'export HYDRA_FULL_ERROR=1'
+    - 'export USER_HOME_PATH=$PROJECT_HOME_PATH/$USER'
+    - 'export HF_DATASETS_CACHE="$USER_HOME_PATH/hf_datasets"'
+    - 'export HF_MODULES_CACHE="$USER_HOME_PATH/hf_modules"'
+    - 'export HF_HUB_CACHE="$USER_HOME_PATH/hf_cache"'
+    - 'export HF_DATASETS_TRUST_REMOTE_CODE=1'
+    - 'export XDG_DATA_HOME="$USER_HOME_PATH/data"'
+    - 'export XDG_CACHE_HOME="$USER_HOME_PATH/cache"'
+    - 'export XDG_STATE_HOME="$USER_HOME_PATH/state"'
+    - 'export PIXI_PACK_DIR=${infrastructure.pixi_pack_dir}'
+    - 'export PIXI_LOCK_HASH=${pixi_lock_hash:}'
+    - 'source scripts/pixi_unpack_env.sh'
+    - 'bash scripts/node_probe.sh'
+    # inside the unpacked env's node-local dir, so pixi_unpack_env.sh's EXIT trap removes it too (a trap here would replace that one)
+    - 'export FINEWEB_SUBSET=$PIXI_ENV_DIR/fineweb_subset'
+    - 'bash scripts/fineweb_subset.sh /lustre/pd01/plgrid/plgllmefficont2/crewtool/proba2/fineweb-edu/train/train "$FINEWEB_SUBSET" 2 || exit 1'

@@ -1,0 +1,57 @@
+# helios MFU profile, 1 GH200 at micro 32 (2 micro-steps per step): per-GPU compute + host cost, no NCCL.
+defaults:
+  - /base_schema
+  - ../../_cluster@_here_: helios_probe
+  - ../../_model/h_balanced@_here_: h12
+  - ../../_trainer@_here_: nano
+  - ../../_dataset@_here_: fineweb
+  - ../../_checkpoints@_here_: none
+  - ../../_misc@_here_: default
+  - _self_
+
+common:
+  sequence_length: 1024
+  batch_size: 64
+
+cluster_switch:
+  # 2-file FineWeb copy the job script makes (_cluster/helios_probe.yaml); the fallback only satisfies run_exp's laptop check
+  train_path_fineweb: ${oc.env:FINEWEB_SUBSET,/set/by/the/job/script}
+
+trainer:
+  # measured as the pre-2026-12-03 baseline (nano.yaml now defaults to true)
+  distributed:
+    fsdp2:
+      reshard_once_per_step: false
+  # micro 32 x 1024: 2 chunks of batch 64 on one GPU
+  gradient_accumulation_steps: 2
+  # kernel profile at steps 12-13, timers_ms every step; node probe lines (scripts/node_probe.sh) are in the slurm log
+  n_steps: 200
+  learning_rate: 10
+  kernel_profile: true
+  profile_timers: true
+  eval_interval: 0
+  eval_dataloader: null
+  train_dataloader:
+    dataset:
+      # the 2-file subset has ~195k rows, fewer than the default 262144
+      holdout_rows: 8192
+
+infrastructure:
+  metric_logger:
+    name: h12_helios_profile_ws1_mb32
+    heavy_metrics_calculation_interval: 0
+    tags:
+      - nano
+      - h12
+      - qk_norm
+      - jm_mfu_benchmarking
+      - cluster_mfu_profile
+      - dense
+
+  slurm:
+    # high-priority QoS, capped at 1 GPU per user; normal-QoS gh200 jobs were estimated to start days out (2026-12-03)
+    qos: now
+    # pixi env and data on pr3 made startup take 10+ min on 2026-12-03 (the 15-min mb16 job timed out before step 0)
+    time: "00:40:00"
+    gres: gpu:1
+    job-name: ${infrastructure.metric_logger.name}

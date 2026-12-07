@@ -1,0 +1,34 @@
+# helios without pr3 (MFU debugging): pr3 hung imports and reads on 2026-12-03. The env is a linux-aarch64 pack on
+# scratch (PIXI_PACK_PLATFORM=linux-aarch64 scripts/pixi_pack_env.sh) unpacked to node-local /tmp, FineWeb-edu is the
+# 2 files the lem profiles read (copied to scratch), caches are on scratch. No `module load ML-bundle/25.04`: its
+# LD_LIBRARY_PATH goes ahead of torch's own libs (helios_packed_probe_mod.yaml keeps it). Then scripts/node_probe.sh.
+defaults:
+  - helios
+  - _self_
+
+infrastructure:
+  cluster_cemetery_dir: "/net/scratch/hscra/plgrid/$USER/llmrandom_cemetery"
+  pixi_pack_dir: "/net/scratch/hscra/plgrid/$USER/pixi_packs"
+  script:
+    - '${export_env_variables_placeholders:}'
+    - 'echo "job_timing: start $(date +%T)"'
+    - 'export SCRATCH_HOME=/net/scratch/hscra/plgrid/$USER'
+    - 'export HF_HOME=$SCRATCH_HOME/hf_cache'
+    - 'export HF_DATASETS_CACHE="$SCRATCH_HOME/hf_datasets"'
+    - 'export HF_MODULES_CACHE="$SCRATCH_HOME/hf_modules"'
+    - 'export HF_DATASETS_TRUST_REMOTE_CODE=1'
+    - 'export HYDRA_FULL_ERROR=1'
+    - 'export XDG_DATA_HOME="$SCRATCH_HOME/data"'
+    - 'export XDG_CACHE_HOME="$SCRATCH_HOME/cache"'
+    - 'export XDG_STATE_HOME="$SCRATCH_HOME/state"'
+    - 'export PIXI_PACK_DIR=${infrastructure.pixi_pack_dir}'
+    - 'export PIXI_LOCK_HASH=${pixi_lock_hash:}'
+    - 'export PIXI_ENV_DIR=/tmp/nano_env_$SLURM_JOB_ID'
+    - 'source scripts/pixi_unpack_env.sh'
+    - 'echo "job_timing: env unpacked $(date +%T)"'
+    - 'bash scripts/node_probe.sh'
+    - 'echo "job_timing: probe done $(date +%T)"'
+    # inside the unpacked env's dir, so pixi_unpack_env.sh's EXIT trap removes it too (a trap here would replace that one)
+    - 'export FINEWEB_SUBSET=$PIXI_ENV_DIR/fineweb_subset'
+    - 'bash scripts/fineweb_subset.sh $SCRATCH_HOME/fineweb_edu_stage "$FINEWEB_SUBSET" 2 || exit 1'
+    - 'echo "job_timing: data copied, training starts $(date +%T)"'

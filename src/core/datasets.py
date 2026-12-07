@@ -395,6 +395,15 @@ def collate_wrapper(examples):
     return torch.from_numpy(np.array(examples))
 
 
+def _cap_tokenizer_threads(worker_id):
+    # Rust tokenizers otherwise burst onto every core each 1000-doc map batch, stalling training; keep 4 cores per rank.
+    cpus = len(os.sched_getaffinity(0)) // int(os.environ.get("LOCAL_WORLD_SIZE", "1"))
+    threads = max(1, (cpus - 4) // torch.utils.data.get_worker_info().num_workers)
+    os.environ["RAYON_NUM_THREADS"] = str(threads)
+    if worker_id == 0:
+        logger.info(f"Tokenizer threads per loader worker: {threads} ({cpus} CPUs per rank)")
+
+
 def get_dataloader(
     dataset: AbstractDataset,
     total_batch_size: int,
@@ -414,6 +423,7 @@ def get_dataloader(
         collate_fn=collate_fn,
         pin_memory=True,
         num_workers=num_workers,
+        worker_init_fn=_cap_tokenizer_threads,
     )
 
     return dataloader
