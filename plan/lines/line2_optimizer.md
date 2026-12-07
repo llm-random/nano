@@ -2,23 +2,22 @@
 
 ## Human
 
-New optimizer options, each off by default. Now: task 4/4, muP for Muon, not started. Muon's h12 run is in: lower loss than the AdamW baseline at the same steps; after the speed work each step is 3% slower.
+New optimizer options, each off by default. Now: all 4 tasks are done, and muP for Muon's runs are in. Muon's h12 run is in: lower loss than the AdamW baseline at the same steps; after the speed work each step is 3% slower.
 
 - [x] Param groups: no weight decay on gains and embeddings
-- [x] muP for AdamW, kept as simpleP (muP's LR rule only): best LR stays put across widths
+- [x] muP for AdamW, kept as simpleP (muP's LR rule only): best LR stays put across widths, dense and MoE
 - [x] Muon: Muon for matrices, AdamW for the rest
-- [ ] muP for Muon: best LR stays put with Muon
+- [x] muP for Muon: Muon's LR shrinks with the square root of width. The best LR still slides one step between the two smallest widths, then stays put; using the small model's LR costs almost nothing at any width
 - [ ] Later, own branch: weight decay that scales with width (papers in the simpleP note)
 
 **Needs Janek:**
-- The MoE width sweep is written and ready to launch: the same widths, no muP vs simpleP, 5 LRs per width around the dense best LRs. 50 short runs, about 6–8 GPU-hours.
 - After the merge: launch the h12 simpleP run together with the h12 param-groups run, its fair baseline (both configs are ready): about 4 GPU-hours each. simpleP uses the tuned LR shifted so the big layers train at exactly the baseline's LR.
 - The h12 param-groups run is also Muon's fair baseline. Until it runs, we can't tell how much of Muon's gain is Muon and how much is the param groups.
 - Speed is done: Muon is now 3% slower per step than AdamW (was 16%) and MuonClip's cap costs under 1% (was 14%). At equal training time Muon should now come out ahead, roughly 0.01 in final loss. A full h12 run with the new code would confirm it (about 4 GPU-hours); results per step won't change, only time.
 - MuonClip stays as an option, off by default. At h12 it was not better: Kimi's cap was never reached (largest attention score 76, cap 100), so the run was just Muon without QK-norm, with slightly worse loss. It is now 3% faster per step than Muon with QK-norm (it skips QK-norm), not enough to make up the loss. Keep QK-norm on for now.
 - Optional, later: Muon at 2× and ½ the LR, to check that reusing AdamW's LR is right. 2 runs, about 7.5 GPU-hours; config on request.
 
-**Last change:** second round of profiles. Muon's step is 3% slower than AdamW's (was 16%). MuonClip's cap is nearly free (was 14%): it reads the attention kernel's own output, which matched the exact largest score within 0.2.
+**Last change:** muP for Muon results. The h12 run ties the plain Muon run (0.005 lower). In the width sweep the best LR drifts a third as much as without the rule, and using the small model's LR costs at most 0.003 at any width. The closest paper uses the same rule and drifts a little less; it runs without weight decay. Growing weight decay with width, as that paper does, made all 3 sweeps worse, so decay stays as it is. The MoE Muon sweep agrees: with the rule the small model's LR costs at most 0.004 at any width. Both muP options also work with the new dropless MoE without changes, now that Muon handles its stacked experts.
 
 ## AI
 
@@ -66,7 +65,7 @@ it short and in plain words: no file paths, no sub-steps.
 | 1 | Param groups | done | `src/core/optimizers.py`: `param_roles` and `build_optimizer_and_scheduler`, called once from `main.get_model_optimizer_scheduler`. Groups in `ROLES` order (vector, embedding, head, hidden), each with `role`. Options `configs/_trainer/_optimizer/{adamw,adamw_groups}.yaml` fill root `optimizer.roles`: null is one group; otherwise `optimizer.roles.<role>.weight_decay` for all four roles. Typed as `OptimizerSchema`. Cosine takes several groups if they share one LR. `only_weights` now loads the model only, as Task 1 allowed (see "As landed" there). Configs `tiny_local_param_groups`, `jm/h12_param_groups`. Cluster: not run yet. |
 | 2 | muP for AdamW | done | simpleP only (`documents/notes/simplep_over_mup.md`): option `configs/_trainer/_optimizer/adamw_simplep.yaml`, hidden and head LR ÷ m, m = `common.dmodel / optimizer.base_dmodel` (base 256, h4). One new key, `optimizer.base_dmodel`: null in `adamw`/`adamw_groups`, 256 in `adamw_simplep` (which is `adamw_groups` plus that key). When it is set, the builder multiplies the hidden and head groups' `lr` by `base_dmodel / dmodel`. Cosine and WSD both decay each group to its own final fraction (cosine made per-group at Janek's request, bit-identical with one LR). `validate()` rejects a `base_dmodel` ≤ 0. Rank 0 logs each param group once at build; `train/lr` logs the base LR; the model config and `trainer.py` are untouched. Full muP (`adamw_mup`) was built, swept and dropped (`455421d2`). Configs in `configs/jm/feature/`: `tiny_local_simplep`, `h12_simplep` (one LR, 2^-8.415), `mup_width_{sp,simplep}` (dense), `mup_width_moe_{sp,simplep}`. Script: `scripts/mup_coord_check.py`; plots: `jupyter_notebooks/mup_lr_plots.ipynb`. Cluster: dense width sweep done, 122 runs with the dropped muP arm; MoE sweep and `h12_simplep` not yet. |
 | 3 | Muon | done | `src/core/optimizers.py`: `MuonWithAdamW` (subclasses `torch.optim.AdamW`) and `newton_schulz`. Option `configs/_trainer/_optimizer/muon.yaml` = `adamw_groups` + `muon: {momentum: 0.95, ns_steps: 5}`. One new key, `optimizer.muon` (typed `MuonSchema`), null in `adamw`/`adamw_groups`, as `base_dmodel`: no class key. Groups as `adamw_groups` plus `use_muon` (true on `hidden` only), `momentum`, `ns_steps`. Moonlight's update scale, so every group keeps `trainer.learning_rate` and its role's decay. The builder asserts `base_dmodel` is null with Muon. MoE router and experts: Muon. FSDP2: each rank gathers and orthogonalizes every matrix, batched by shape. The group log names each group's optimizer. Configs `jm/feature/{tiny_local_muon,h12_muon}`. MuonClip (Janek's request): attention switch `common.attention.qk_clip` (null off), K2's QK-Clip by an optimizer post-step hook, needs `qk_norm: false`; configs `jm/feature/{tiny_local_muon_clip,h12_muon_clip}`. Touches line 1's attention files (see "As landed"). Cluster (2026-11-27, results under "As landed"): `h12_muon` (`e703v6py`) final_ce 3.0913 against h12_chinchilla's 3.1063, at +15.6% s/step. `h12_muon_clip` (`ci4m5vs9`) 3.0995; the clip never fired (max logit 75.5). `h12_param_groups` not run yet. Profiles (2026-11-28), after a per-shape rewrite of the Muon step: Muon +5.6% s/step (was +15.6%); QK-Clip's logit tracking +14%. Since then Newton–Schulz is split across ranks and QK-Clip on GPU tracks flash attention's logsumexp. Round-2 profiles: Muon +3.1% s/step, QK-Clip +0.6%. |
-| 4 | muP for Muon | todo | |
+| 4 | muP for Muon | done | Option `configs/_trainer/_optimizer/muon_mup.yaml` = `muon` + `base_dmodel: 256` (h4); no new key. The builder's Muon/simpleP assert is replaced by the rule, m = `common.dmodel / optimizer.base_dmodel`: Muon matrices LR × m^-1/2, MoE routers (`MoE.router_weight`, keyed on module type) × 1/m, AdamW groups as simpleP (head ÷ m, gains and embedding × 1); decay unscaled. With MoE the `hidden` role becomes two Muon groups (rest, routers), both `role: hidden`; dense and `muon` keep one. No init or model change. `scripts/mup_coord_check.py` takes the Muon options and `--moe` (a router row); plots in `mup_lr_plots.ipynb` (section "Dense Muon"). Configs in `configs/jm/feature/`: `tiny_local_muon_mup`, `h12_muon_mup` (one LR, 2^-9.2075), `mup_width_muon_{sp,mup}` (dense, 35 runs each). Cluster (2026-11-29): `h12_muon_mup` (`b9y6mwni`) final_ce 3.0863 against `h12_muon`'s 3.0913. Width sweep: best-LR drift 0.36 powers of 2 per doubling with the rule (all between h2 and h8) against 0.99 without; h4's LR costs ≤ 0.003 at every width (results under "As landed"). Decay-rule arms (lr·wd per step fixed at h4's), one per sweep: `mup_width_{muon_mup,simplep,moe_simplep}_wd`, 25 runs each (2026-11-30): worse in all three (more drift; h16 final_ce +0.011 Muon, +0.016 dense, +0.029 MoE), so decay stays unscaled. Notebook panels committed on `pretraining-jm` as `9c8f036f`. MoE Muon sweep `mup_width_moe_muon_{sp,mup}` (25 runs each, capacity MoE): with the rule the best LR stays at 2^-6/2^-7 and h4's LR costs ≤ 0.004 at every width, against up to 0.057 without. Dropless MoE (`pretraining-jm`, #205 with #206's Muon on stacked experts): both rules apply unchanged; checked in a scratch export at `8e80d2d2`. |
 
 ### Today's code (at `a3f4efdb`, with task 2)
 
@@ -154,7 +153,8 @@ edit the optimizer.
   `SCHEDULER_SCHEMAS` does. Task 1 has no class key, because AdamW is the only class.
 - Task 2 added `optimizer.base_dmodel` (every option sets it; null is off). The width
   rule is in the builder, not in config: no per-role LR keys. Options don't touch model
-  keys: full muP's head-init key went with it.
+  keys: full muP's head-init key went with it. Task 4 reuses the key for Muon
+  (`muon_mup`): the builder picks the rule by optimizer.
 
 #### Acceptance check (every task)
 
@@ -715,8 +715,8 @@ Since task 3 (2026-11-26), read before the scope:
   as √width at fixed aspect ratio, so start from Muon LR × m^-1/2.
 - Replace the builder's assert (Muon with `base_dmodel` set) with the rule, and decide
   the AdamW head's together with it (÷ m under simpleP).
-- The router (`num_experts × dmodel`) is in Muon. Its max dimension is dmodel, so it
-  scales like the other matrices.
+- The router (`num_experts × dmodel`) is in Muon. Its max dimension is dmodel, but its
+  fan_out is fixed, so it takes m^-1, not the other matrices' m^-1/2 (see As landed).
 
 Scope:
 - Width rules for the Muon groups. The AdamW groups keep task 2's rules. In the H family
@@ -736,6 +736,283 @@ Reuse `scripts/mup_coord_check.py` (add the Muon option), the paired-grid sweep 
 Checks: as in task 2, a CPU coordinate check at fixed depth. Then stage 2,
 `configs/jm/feature/h12_muon_mup.yaml` with a base width below h12, and on top of it a width sweep
 with Muon.
+
+As landed:
+- Option `muon_mup` = `muon` (its defaults list) plus `base_dmodel: 256` (h4). No new key:
+  the builder applies Muon's rule to Muon groups and simpleP's to AdamW groups, in place
+  of task 3's assert. At h4 (the base) it steps exactly as `muon` (tested bit for bit).
+  With m = `common.dmodel / optimizer.base_dmodel`, LR relative to
+  `trainer.learning_rate`:
+
+  | Role | Optimizer | Init | LR | Weight decay |
+  | --- | --- | --- | --- | --- |
+  | `vector` | AdamW | unchanged | × 1 | 0 |
+  | `embedding` | AdamW | unchanged | × 1 | 0 |
+  | `head` | AdamW | unchanged | × 1/m | `trainer.weight_decay` |
+  | `hidden`: attention, FFN, MoE experts | Muon | unchanged | × m^-1/2 | `trainer.weight_decay` |
+  | `hidden`: MoE router | Muon | unchanged | × 1/m | `trainer.weight_decay` |
+
+- Why m^-1/2: a Moonlight step is lr·0.2·√max(rows, cols)·NS(·). Newton–Schulz's singular
+  values are near 1, so the update's spectral norm is about 0.2·lr·√max(rows, cols). The
+  spectral condition asks for √(fan_out/fan_in), a constant for every H-family hidden
+  matrix (fixed aspect ratios), so lr ∝ max(rows, cols)^-1/2 ∝ m^-1/2. Put differently,
+  each matrix keeps its base-width update scale, 0.2·√max(rows₀, cols₀).
+- Router: m^-1 (decided here). It is num_experts × dmodel, so fan_out is fixed and the
+  spectral target √(E/dmodel) falls as m^-1/2, while Moonlight's norm grows as √dmodel:
+  lr ∝ 1/m, the same reason AdamW's head takes ÷ m. The coordinate check confirms it
+  (router table below). The router stays role `hidden`, with its decay from
+  `roles.hidden`, and no role rule changes. The builder picks it by module type
+  (`MoE.router_weight`), so under `muon_mup` with MoE the hidden role becomes two Muon
+  groups, both `role: hidden`: the rest (÷ √m), then the routers (÷ m). Dense models and
+  `muon` keep one hidden group, so `muon`'s groups and checkpoints are unchanged. Resume
+  with the five groups is tested, non-sharded and DCP.
+- Weight decay unscaled, as simpleP: lr·wd falls as m^-1/2 on Muon matrices and as 1/m
+  on the router and head. A width rule for decay stays the later item.
+- No init change, so no model key. Caveat, from the router check: the router's
+  standard init (std 1/√fan_in) lets its logits move through its input (W₀·Δx), and
+  that term grows with width under any router LR. muP's fix for fixed-fan_out layers is
+  an init × m^-1/2: the rule full muP's head init had, dropped in task 2. Not built.
+- `train/lr` still logs group 0 (`vector`, the base LR); the startup group log shows
+  every group's LR. The `roles: null` assert now says muP, not simpleP.
+- Coordinate check, `scripts/mup_coord_check.py --options muon muon_mup` (task 2's
+  setup: 2 blocks, constant LR 2^-7, one batch of 4×32, 4 steps). New: the Muon options
+  and `--moe`, which adds a `router` row, the RMS of the router's logits. Cells are RMS
+  of the change since step 0. Dense:
+
+  | role | arm | h2 | h4 | h8 | h16 |
+  | --- | --- | --- | --- | --- | --- |
+  | hidden | muon | 0.232 | 0.314 | 0.429 | 0.517 |
+  | hidden | muon_mup | 0.287 | 0.314 | 0.339 | 0.354 |
+  | head | muon | 0.845 | 1.69 | 3.31 | 3.13 |
+  | head | muon_mup | 1.94 | 1.69 | 1.63 | 1.26 |
+  | vector | muon | 0.259 | 0.353 | 0.466 | 0.540 |
+  | vector | muon_mup | 0.316 | 0.353 | 0.376 | 0.391 |
+  | embedding | muon | 0.028 | 0.026 | 0.024 | 0.021 |
+  | embedding | muon_mup | 0.026 | 0.026 | 0.026 | 0.025 |
+
+  Without the rule, hidden grows 2.2× from h2 to h16 and the head 3.7×. With it, hidden
+  grows 1.23×, by less at each doubling (+9%, +8%, +4%), and the head falls (1.94 → 1.26),
+  as simpleP's head did from h2 to h8. With `--moe`:
+
+  | role | arm | h2 | h4 | h8 | h16 |
+  | --- | --- | --- | --- | --- | --- |
+  | hidden | muon | 0.757 | 0.802 | 0.824 | 0.849 |
+  | hidden | muon_mup | 0.784 | 0.802 | 0.797 | 0.796 |
+  | head | muon | 0.836 | 1.71 | 3.66 | 5.90 |
+  | head | muon_mup | 2.04 | 1.71 | 1.74 | 1.41 |
+  | router | muon | 0.283 | 0.413 | 0.727 | 1.31 |
+  | router | muon_mup (÷ m) | 0.390 | 0.413 | 0.509 | 0.703 |
+  | router | muon_mup, router ÷ √m (one-off) | 0.354 | 0.413 | 0.555 | 0.825 |
+
+  Halving the router's LR barely moves its row, so most of its change comes from its
+  input. A one-off split (`$CLAUDE_JOB_DIR/tmp/coord_router_terms.py`, not in the repo) of
+  logits_T − logits_0 into the router's own update, (W_T − W_0)·x_T, and its input change,
+  W_0·(x_T − x_0):
+
+  | router LR | term | h2 | h4 | h8 | h16 |
+  | --- | --- | --- | --- | --- | --- |
+  | no rule | own update | 0.092 | 0.157 | 0.280 | 0.546 |
+  | ÷ √m | own update | 0.126 | 0.157 | 0.202 | 0.285 |
+  | ÷ m | own update | 0.179 | 0.157 | 0.143 | 0.143 |
+  | any rule | input change | 0.30 | 0.33 | 0.41 | 0.59 |
+
+  The own update grows as m without a rule (5.9×), as √m at ÷ √m (2.3×), and is flat at
+  ÷ m, as derived. The input term is the init caveat above (no rule: 0.25 → 0.88).
+- Stage 1 (CPU):
+  - Switch off: `tiny_local`, `tiny_local_param_groups`, `tiny_local_simplep` and
+    `tiny_local_muon` give 202 `train/loss` lines each, byte-identical to the pre-change
+    runs.
+  - `tiny_local_muon_mup` (base h2, so m = 2 at h4) trains: loss 10.88 → 8.42, mean of the
+    last 100 steps; a smoke run, not a comparison. Group log: Muon hidden at lr/√2, head
+    at lr/2.
+  - 6 new tests in `tests/test_optimizers.py`, replacing "Muon rejects simpleP": group
+    LRs and decay at m = 1 and 2; the MoE router group at ÷ m and the experts at ÷ √m; at
+    the base width `muon_mup` steps as `muon` bit for bit; save and resume with MoE at
+    base h2 (five groups, four LRs, WSD), non-sharded and DCP.
+  - Suite: 301 passed, 0 failed (task 3's 296, plus 6 new, minus the one replaced). The
+    hygiene tests pass with the untracked configs included, checked by having a
+    deliberately broken probe config fail first.
+- Stage 2: `jm/feature/h12_muon_mup`, h12_chinchilla plus `muon_mup` (m = 3), 50_000 steps
+  (no FLOPs change). One LR, `learning_rate: 9.2075` = 10 − log2(3)/2, so h12's Muon
+  matrices train at h12_muon's 2^-10. Against `h12_muon` it changes only the AdamW
+  groups: head 2^-10.79 (÷ √3), gains and embedding 2^-9.21 (× √3). About 3.8 GPU-h
+  (h12_chinchilla's 3.7 plus Muon's 3%).
+- Width sweep, on top of stage 2: `mup_width_muon_sp` (`muon`, no width rule) and
+  `mup_width_muon_mup` (`muon_mup`, base h4), task 2's dense sweep setup (depth 4, 2000
+  steps at 64 × 1024, WSD 100/400, 1 H100, no checkpoints). Muon's best LR at depth 4 is
+  unknown, so both arms run 2^-3..2^-9 at h2, h4, h8, h12 and h16: 35 runs each. Tags
+  `mup_width_sweep`, `muon`, and `muon_sp` or `muon_mup`; plot with
+  `mup_lr_plots.ipynb`, section "Dense Muon" (Janek's `c1638e85`).
+  Cost from task 2's 5.2–7.3 min per run plus a few % for Muon on 1 GPU: about 3.7
+  GPU-h per arm, 7.5 for both. Expected: without the rule the best LR falls with width
+  (by about half a power of 2 per doubling for the matrices; the head pulls toward a
+  full one); with it, it stays put.
+- `h12_muon_mup` and both sweep arms pass `run_exp.expand_and_check` (1, 35 and 35
+  points).
+- Results (2026-11-29). `h12_muon_mup` (W&B `b9y6mwni`): final_ce 3.0863 against
+  `h12_muon`'s 3.0913 (−0.005) and h12_chinchilla's 3.1063. Its 100-step train loss
+  equals `h12_muon`'s at 5k (3.6338) and is lower at 45k (3.2463, −0.017) and 50k
+  (3.0838, −0.009). A tie or a small gain, from the AdamW groups' LRs alone.
+- Width sweep results (2026-11-29, 70 runs). "fit" is the vertex of a parabola in
+  log2 LR through the 3 grid points around the minimum. "Regret" is the final_ce lost by
+  using h4's best LR at that width instead of the width's own best:
+
+  | width | no rule: grid best, fit | rule: grid best, fit | rule: regret |
+  | --- | --- | --- | --- |
+  | h2 | 2^-5 4.438, 2^-4.88 | 2^-5 4.465, 2^-5.48 | 0.000 |
+  | h4 | 2^-6 4.142, 2^-5.84 | 2^-6 4.142, 2^-5.87 | 0 |
+  | h8 | 2^-7 3.926, 2^-6.52 | 2^-7 3.911, 2^-6.54 | 0.002 |
+  | h12 | 2^-8 3.811, 2^-7.57 | 2^-7 3.802, 2^-6.56 | 0.003 |
+  | h16 | 2^-8 3.750, 2^-7.82 | 2^-7 3.743, 2^-6.55 | 0.002 |
+
+  - The rule cuts the best LR's drift from 0.99 to 0.36 powers of 2 per width doubling
+    (fit, h2–h16). All of the rest lies between h2 and h8; h8–h16 is flat (6.54, 6.56,
+    6.55). Without the rule, h4's LR costs 0.023 at h12 and 0.039 at h16; with it, at
+    most 0.003.
+  - Against the AdamW sweeps, by the same fit: dense simpleP 0.16 per doubling over
+    h2–h16 (0.41 over h4–h16), MoE simpleP about 0, both with regret ≤ 0.009 from h4 up.
+    Muon's stars move more on the grid because its basins are flat: at h8–h16, 2^-6 and
+    2^-7 are within 0.002–0.003.
+  - Muon's runs are near-deterministic. At h4, where both arms run the same config, they
+    agree within 0.0017 (median 0.0002), against about 0.006–0.012 near the optimum for
+    the AdamW sweeps. So Muon's shifts are real, and AdamW simpleP's flat stars partly
+    sit within its run-to-run noise.
+  - The rule improves the best loss from h8 up (−0.015, −0.009, −0.007 against no rule)
+    and costs 0.027 at h2, as simpleP did for AdamW (h2 +0.027 dense, +0.039 MoE).
+  - Literature. Zheng et al., "Spectral Condition for μP under Width–Depth Scaling"
+    (arXiv 2603.00541, checked in the PDF), use this exact rule for Moonlight-scale Muon
+    (hidden LR η/√r_n, AdamW elsewhere). Their GPT-2 runs are at depth 4 with base width
+    256 and 300M tokens, without weight decay (Table 16). The best LR is 2^-7 at every
+    width from 128 to 2048 and 2^-8 at 4096, with regret 0 up to 2048. The same fit gives
+    0.21 powers per doubling over 128–1024, against our 0.36.
+  - Two differences from Zheng et al. may explain our extra small-width drift:
+    - Weight decay: they prescribe hidden decay λ·√r_n (constant lr·wd per step), and
+      their LR transfer runs used none. Ours is unscaled, so lr·wd falls as m^-1/2.
+    - Head: they apply a forward multiplier 1/r_n, which equals head init × 1/m on top of
+      the LR ÷ m we use.
+  - Qiu et al. (arXiv 2512.05620) also give LR ∝ √(d_out/d_in), the same as ours at
+    fixed aspect ratio. They call RMS matching plus Adam's 1/fan_in "incorrect" and find
+    independent decay ∝ 1/width near-optimal, with a horizon that grows with width.
+- Decay-rule arms (Janek, 2026-11-29: test weight decay in all 3 sweeps). One more arm
+  per sweep, with each decayed group's lr·wd per step kept at its h4 value, as Zheng et
+  al.'s Tables 3 (Muon) and 6 (AdamW) prescribe:
+  - `mup_width_muon_mup_wd` (`muon_mup`): hidden decay × √m, head × m.
+  - `mup_width_simplep_wd` and `mup_width_moe_simplep_wd` (`adamw_simplep`): hidden
+    (experts and router included) and head × m.
+  - Gains and embedding stay undecayed.
+  - Config only: `optimizer.roles.{hidden,head}.weight_decay` is an `eval` of
+    `trainer.weight_decay`, `common.dmodel` and `optimizer.base_dmodel`, so W&B logs each
+    run's decay (0.05 at h2 to 0.4 at h16 for × m). No code change.
+  - Each arm runs 2^-4..2^-8 at h2–h16 (25 runs). The AdamW arms' 2^-4 may diverge, as
+    their parent sweeps did above 2^-5.
+  - At h4 every arm repeats its parent's config, so the h4 lines should match; drop h4
+    to save about 1.4 GPU-h.
+  - Tags `muon_mup_wd` and `simplep_wd`; `mup_lr_plots.ipynb` gives each a panel in its
+    sweep's section.
+  - Cost from the parent sweeps' measured run times (W&B `_runtime`, 5.2–7.4 min dense
+    and Muon, 5.5–9.0 min MoE): Muon and dense about 2.5 GPU-h each, MoE 2.9, about 8 for
+    all three.
+  - The dropped full-muP arm (task 2) already had decay × m, but together with head init
+    × m^-1/2. The dense arm separates the two.
+  - All three pass `run_exp.expand_and_check` (25 points each). The hygiene tests pass
+    with the untracked configs included.
+  - Results (2026-11-30, 75 runs; same fit and regret as above). The decay rule is worse
+    in all three sweeps: the best LR drifts more, and the wide models lose loss.
+
+    | sweep | drift per doubling, h2–h16: parent → `_wd` | h4's LR at h16, regret: parent → `_wd` | best final_ce at h16: parent → `_wd` |
+    | --- | --- | --- | --- |
+    | Muon (`muon_mup`) | 0.39 → 0.65 | 0.002 → 0.024 | 3.743 → 3.754 |
+    | dense AdamW (`simplep`) | 0.16 → 0.43 | 0 → 0.017 | 3.838 → 3.854 |
+    | MoE AdamW (`simplep`) | −0.06 → 0.23 | 0 → 0.019 | 3.813 → 3.842 |
+
+    - The heavier decay at width pulls the best LR down. At h2, where the rule decays
+      less, the `_wd` arms do better (Muon 4.434 against 4.465, dense 4.481 against
+      4.504).
+    - So at this horizon (2000 steps, lr·wd·steps ≈ 2) unscaled decay transfers better
+      than Zheng et al.'s constant per-step shrink. Muon's leftover small-width drift is
+      not from too little decay at width. This agrees with task 2, where full muP's
+      decay × m did no better.
+    - Keep decay unscaled.
+- MoE Muon width sweep (Janek, 2026-11-30; h20 and h32 considered and dropped). It
+  tests the router's LR ÷ m and Muon on the experts at width; both were checked only on
+  CPU so far.
+  - `mup_width_moe_muon_sp` (`muon`) and `mup_width_moe_muon_mup` (`muon_mup`): the
+    dense Muon arms plus the MoE feed-forward (8 experts, top-2), tagged `moe` and
+    `muon`.
+  - The no-rule arm centres each width on dense Muon's no-rule optimum: 2^-3..2^-7 at
+    h2, sliding to 2^-6..2^-10 at h12 and h16. The rule arm runs 2^-4..2^-8 at every
+    width. 25 runs each.
+  - The MoE AdamW sweeps' best LRs sat 0.3–0.6 powers of 2 below dense's, so both grids
+    leave room on the low side.
+  - Cost from the MoE AdamW sweep's run times (5.5–9.0 min) plus Muon's Newton–Schulz on
+    24 expert matrices per layer (about 4× dense's): about 3 GPU-h per arm, 6 for both.
+  - Plot: `mup_lr_plots.ipynb`, section "MoE Muon". It raises "no runs" until the sweep
+    starts.
+  - Checks: both pass `run_exp.expand_and_check` (25 points each, MoE in every point).
+    `jm/feature/tiny_local_moe_muon_mup` (MoE + `muon_mup` at m = 2) is the first
+    end-to-end MoE + Muon run. On CPU it trains, loss 11.31 → 9.45 (mean of the last 100
+    steps; a smoke run, not a comparison). Groups: Muon at lr/√2 on 112 matrices (16
+    attention, 96 expert), the 4 routers in their own Muon group at lr/2, and the head
+    on AdamW at lr/2. The MoE stats are logged.
+  - Results (2026-12-02, 50 runs, all finished). Grid-best final_ce per width; "regret"
+    is the loss lost by using h4's best LR (2^-6):
+
+    | width | no rule: best | rule: best | regret, no rule → rule |
+    | --- | --- | --- | --- |
+    | h2 | 2^-5 4.339 | 2^-6 4.379 | 0.013 → 0 |
+    | h4 | 2^-6 4.092 | 2^-6 4.090 | 0 → 0 |
+    | h8 | 2^-7 3.893 | 2^-7 3.885 | 0.015 → 0.001 |
+    | h12 | 2^-7 3.793 | 2^-7 3.781 | 0.027 → 0.004 |
+    | h16 | 2^-8 3.727 | 2^-7 3.722 | 0.057 → 0.003 |
+
+    - With the rule, the best LR stays at 2^-6/2^-7 (2^-6 is within 0.004 at every
+      width). It improves the best loss from h8 up (−0.008, −0.012, −0.005) and costs
+      0.040 at h2, as in every other sweep.
+    - Noise: at h4 both arms run the same config and differ by 0.002–0.008, more than
+      dense Muon's ≤ 0.0017. MoE routing likely adds nondeterminism.
+    - These runs used the capacity MoE of this worktree's base, before #205.
+- Dropless MoE (2026-12-02). `pretraining-jm` now has line 3's dropless MoE (#205). It
+  stores the experts as stacks: `gate_up_weight` (E, 2, dff, d) and `post_act_weight`
+  (E, d, dff). It also has Muon on such stacks, one matrix at a time (#206, landed
+  separately, by the approach this task also tried).
+  - With both, the width rules need no change:
+    - `param_roles` puts the stacks in `hidden`, so simpleP gives them LR ÷ m.
+    - `muon_mup` gives them ÷ √m, with Moonlight's scale taken per matrix of the stack.
+    - The router keeps ÷ m (`MoE.router_weight` is unchanged).
+  - Checked in a scratch export of `pretraining-jm` at `8e80d2d2` (torch 2.11), with this
+    task's diff applied:
+    - The diff applies cleanly.
+    - Switch off: `tiny_local`, `tiny_local_param_groups`, `tiny_local_simplep`,
+      `tiny_local_muon`, `tiny_local_moe` and `tiny_local_muon_moe` are byte-identical to
+      the export without the diff.
+    - `tiny_local_muon_mup` and `tiny_local_moe_muon_mup` train.
+    - Suite: 288 passed, 0 failed. The hygiene tests need git, so they ran in the
+      worktree instead.
+    - The MoE sweep configs pass `expand_and_check` against the new `moe.yaml`.
+  - One test had read the capacity MoE's `experts` list. It now takes every MoE
+    parameter except the router, which works with both layouts.
+  - `mup_coord_check.py --moe`: the dropless MoE owns its experts' weights, so its output
+    is the hidden row (with attention) and its router logits are the router row. Change
+    since step 0 with the dropless MoE:
+
+    | row | arm | h2 | h4 | h8 | h16 |
+    | --- | --- | --- | --- | --- | --- |
+    | hidden | adamw_groups | 0.68 | 1.17 | 2.03 | 3.94 |
+    | hidden | adamw_simplep | 1.16 | 1.17 | 1.11 | 0.98 |
+    | hidden | muon | 0.162 | 0.226 | 0.331 | 0.452 |
+    | hidden | muon_mup | 0.207 | 0.226 | 0.248 | 0.270 |
+    | router | adamw_groups | 0.85 | 1.25 | 2.05 | 3.86 |
+    | router | adamw_simplep | 1.00 | 1.25 | 1.73 | 2.21 |
+    | router | muon | 0.283 | 0.413 | 0.731 | 1.33 |
+    | router | muon_mup | 0.390 | 0.413 | 0.510 | 0.709 |
+
+    - Both rules hold the hidden row: simpleP is flat, and `muon_mup` grows 1.3×,
+      against 5.8× (AdamW) and 2.8× (Muon) without a rule.
+    - The router still grows about 2× under either rule. That is the input term of its
+      standard init (router caveat above).
+  - On `pretraining-jm` the MoE sweep configs now run the dropless MoE with DeepSeek's
+    bias balancing, a different model. Rerunning them there (about 6 GPU-h) would be a
+    new sweep, not a repeat.
 
 ### Out of scope for line 2
 

@@ -1,0 +1,56 @@
+# Dense width sweep, simpleP arm with a decay rule (adamw_simplep, base width h4): lr * wd per step stays at its h4 value; 25 runs.
+defaults:
+  # no /base_schema: `^` sweep keys under trainer are rejected by it (see src/definitions.py)
+  - ../../_cluster@_here_: lem
+  - ../../_model/h_balanced@_here_: h12
+  - ../../_trainer@_here_: nano
+  - ../../_dataset@_here_: fineweb
+  - ../../_checkpoints@_here_: none
+  - ../../_misc@_here_: default
+  - override ../../_trainer/_optimizer@optimizer: adamw_simplep
+  - _self_
+
+# One grid point per (h, lr): 5 LR exponents around mup_width_simplep's optimum (2^-5.7..2^-6.5).
+^sweep:
+  - ^h: [2, 4, 8, 12, 16]
+    ^lr: [4, 5, 6, 7, 8]
+
+common:
+  h: ${sweep.h}
+  n_blocks: 4
+  sequence_length: 1024
+  batch_size: 64
+
+trainer:
+  # micro 64 x 1024 on 1 GPU
+  gradient_accumulation_steps: 1
+  # 131M tokens, as the other width sweeps; costs and results in plan/lines/line2_optimizer.md (task 4)
+  n_steps: 2_000
+  learning_rate: ${sweep.lr}
+  scheduler:
+    warmup_steps: 100
+    decay_steps: 400
+
+# Decay rule (Zheng et al., arXiv 2603.00541, Table 6): hidden and head LR / m, so decay x m.
+optimizer:
+  roles:
+    hidden:
+      weight_decay: ${eval:'${trainer.weight_decay} * ${common.dmodel} / ${optimizer.base_dmodel}'}
+    head:
+      weight_decay: ${eval:'${trainer.weight_decay} * ${common.dmodel} / ${optimizer.base_dmodel}'}
+
+infrastructure:
+  metric_logger:
+    name: mup_width_simplep_wd
+    tags:
+      - nano
+      - mup_width_sweep
+      - simplep_wd
+      - wsd
+      - qk_norm
+      - bs64
+
+  slurm:
+    time: "01:00:00"
+    gres: gpu:hopper:1
+    job-name: ${infrastructure.metric_logger.name}

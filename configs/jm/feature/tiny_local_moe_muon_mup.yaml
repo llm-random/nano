@@ -1,0 +1,14 @@
+# tiny_local with the MoE feed-forward and muP for Muon. Run: pixi run python main.py --config-path configs/jm/feature --config-name tiny_local_moe_muon_mup
+defaults:
+  - ../../tiny_local@_global_
+  - ../../_ff_layer@model.encoder.block_fn.ff_layer_fn: moe
+  - override ../../_trainer/_optimizer@optimizer: muon_mup
+  - _self_
+
+optimizer:
+  # base h2, so m = 2 at h4: experts at LR / sqrt(2), router at LR / 2
+  base_dmodel: 128
+
+infrastructure:
+  metric_logger:
+    type: stdout

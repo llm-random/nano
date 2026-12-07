@@ -1,0 +1,59 @@
+# Dense width sweep, Muon arm with the width rule and a decay rule (muon_mup, base width h4): lr * wd per step stays at its h4 value; 25 runs.
+defaults:
+  # no /base_schema: `^` sweep keys under trainer are rejected by it (see src/definitions.py)
+  - ../../_cluster@_here_: lem
+  - ../../_model/h_balanced@_here_: h12
+  - ../../_trainer@_here_: nano
+  - ../../_dataset@_here_: fineweb
+  - ../../_checkpoints@_here_: none
+  - ../../_misc@_here_: default
+  - override ../../_trainer/_optimizer@optimizer: muon_mup
+  - _self_
+
+# One grid point per (h, lr): 5 LR exponents around mup_width_muon_mup's optimum (2^-5.5..2^-6.6).
+^sweep:
+  - ^h: [2, 4, 8, 12, 16]
+    ^lr: [4, 5, 6, 7, 8]
+
+common:
+  h: ${sweep.h}
+  n_blocks: 4
+  sequence_length: 1024
+  batch_size: 64
+
+trainer:
+  # micro 64 x 1024 on 1 GPU
+  gradient_accumulation_steps: 1
+  # 131M tokens, as the other width sweeps; costs and results in plan/lines/line2_optimizer.md (task 4)
+  n_steps: 2_000
+  learning_rate: ${sweep.lr}
+  scheduler:
+    warmup_steps: 100
+    decay_steps: 400
+
+# Decay rule (Zheng et al., arXiv 2603.00541, Tables 3 and 6): each group's lr * wd stays at h4's.
+optimizer:
+  roles:
+    hidden:
+      # Muon LR / sqrt(m), so decay x sqrt(m)
+      weight_decay: ${eval:'${trainer.weight_decay} * (${common.dmodel} / ${optimizer.base_dmodel}) ** 0.5'}
+    head:
+      # AdamW head LR / m, so decay x m
+      weight_decay: ${eval:'${trainer.weight_decay} * ${common.dmodel} / ${optimizer.base_dmodel}'}
+
+infrastructure:
+  metric_logger:
+    name: mup_width_muon_mup_wd
+    tags:
+      - nano
+      - mup_width_sweep
+      - muon
+      - muon_mup_wd
+      - wsd
+      - qk_norm
+      - bs64
+
+  slurm:
+    time: "01:00:00"
+    gres: gpu:hopper:1
+    job-name: ${infrastructure.metric_logger.name}
