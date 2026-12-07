@@ -77,6 +77,8 @@ class CommonSchema:
     batch_size: int = MISSING
     attention: AttentionSchema = field(default_factory=AttentionSchema)
     loop: LoopSchema = field(default_factory=LoopSchema)
+    # Parallel residual streams (mHC, src/core/model.py HyperConnection); 1 = one plain residual.
+    residual_streams: int = MISSING
 
 
 @dataclass

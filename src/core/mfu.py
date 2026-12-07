@@ -8,6 +8,7 @@ means the same thing):
   12 * s * datt per layer (QK^T and AV each cost 2 * s * datt per token forward),
   with no discount for causal masking.
 - Document masking keeps the dense count, so its MFU overstates useful work; compare it in tokens/s.
+- mHC's fn projections are per-token matmuls, rightly 6 * P; its stream mixing (~0.4% at h12, 4 streams) isn't counted, like norms.
 - P is *measured*, not assumed: every 2-D weight in the live model except the
   embedding lookup (norms are 1-D and drop out naturally; the untied head counts).
   This way mha/mqa/gqa and future attention types report their true cost.

@@ -15,6 +15,12 @@ from torch.nn.attention.flex_attention import (
 
 # flex_attention's block size; document masking pads its input to a multiple of it.
 FLEX_BLOCK_SIZE = 128
+# mHC (arXiv 2512.24880) as in DeepSeek-V4's inference/model.py: Sinkhorn iterations and eps.
+HC_SINKHORN_ITERS = 20
+HC_EPS = 1e-6
+# mHC init: gating factors 0.01 (paper Table 5); bias logits +-3, the pattern in DeepSeek-V4's checkpoint.
+HC_SCALE_INIT = 0.01
+HC_BIAS_INIT = 3.0
 from torch.nn.init import trunc_normal_ as trunc_normal_
 from torch.nn import (
     LayerNorm as LayerNorm,
@@ -154,6 +160,96 @@ class Residual(nn.Module):
                 "update_to_residual_ratio/mean": ratio_mean.item(),
                 "update_to_residual_ratio/std": ratio_std.item(),
             }
+
+
+class HyperResidual(Residual):
+    """Residual over n streams [B, S, n, D]: the layer reads and writes them through mHC."""
+
+    def __init__(self, norm, layer, log_name, n_streams, dmodel, read_stream):
+        super().__init__(norm, layer, log_name)
+        self.hyper_connection = HyperConnection(n_streams, dmodel, read_stream)
+
+    def forward(self, x, **layer_kwargs):
+        read, post, comb = self.hyper_connection(x)
+        out = self.layer(self.norm(read), **layer_kwargs)
+        if self.metric_logger is not None:
+            # The residual norm is that of what the layer reads (the pre-weighted sum of the streams).
+            self._accumulate_intermediate_metrics(read, out)
+        return self.hyper_connection.write(out, x, post, comb)
+
+
+class HyperConnection(nn.Module):
+    """mHC (arXiv 2512.24880; DeepSeek-V4 Block.hc_pre/hc_post): per-token read, write and stream mixing."""
+
+    def __init__(self, n_streams, dmodel, read_stream):
+        super().__init__()
+        n = n_streams
+        self.n_streams = n
+        # Rows: pre (n), post (n), res (n*n); zero, so every coefficient starts at its bias.
+        self.fn = nn.Parameter(torch.zeros((2 + n) * n, n * dmodel))
+        self.scale = nn.Parameter(torch.full((3,), HC_SCALE_INIT))
+        # Read stream read_stream, write every stream with weight 2*sigmoid(0) = 1, mix ~ identity.
+        res = HC_BIAS_INIT * (2 * torch.eye(n) - 1)
+        base = [_one_hot_logits(n, read_stream), torch.zeros(n), res.flatten()]
+        self.base = nn.Parameter(torch.cat(base))
+
+    def forward(self, x):
+        n = self.n_streams
+        pre, post, res = _stream_mixes(x, self.fn).split([n, n, n * n], dim=-1)
+        pre_b, post_b, res_b = self.base.split([n, n, n * n])
+        pre = torch.sigmoid(pre * self.scale[0] + pre_b) + HC_EPS
+        post = 2 * torch.sigmoid(post * self.scale[1] + post_b)
+        comb = _sinkhorn(res.unflatten(-1, (n, n)) * self.scale[2] + res_b.view(n, n))
+        return _read_streams(x, pre), post, comb
+
+    def write(self, out, x, post, comb):
+        """Stream k becomes post_k * out + sum_j comb[j, k] * x_j."""
+        y = post.unsqueeze(-1) * out.unsqueeze(-2)
+        for j in range(self.n_streams):
+            y = y + comb[..., j, :, None] * x[..., j, None, :]
+        return y.to(x.dtype)
+
+
+class HyperHead(nn.Module):
+    """mHC's collapse of the streams before the head (DeepSeek-V4 ParallelHead.hc_head)."""
+
+    def __init__(self, n_streams, dmodel, read_stream):
+        super().__init__()
+        self.fn = nn.Parameter(torch.zeros(n_streams, n_streams * dmodel))
+        self.scale = nn.Parameter(torch.full((1,), HC_SCALE_INIT))
+        self.base = nn.Parameter(_one_hot_logits(n_streams, read_stream))
+
+    def forward(self, x):
+        pre = torch.sigmoid(_stream_mixes(x, self.fn) * self.scale + self.base) + HC_EPS
+        return _read_streams(x, pre)
+
+
+def _one_hot_logits(n, index):
+    logits = torch.full((n,), -HC_BIAS_INIT)
+    logits[index] = HC_BIAS_INIT
+    return logits
+
+
+def _stream_mixes(x, fn):
+    """RMS-normalized flattened streams times fn, the division after the matmul (mHC Eqs. 14-16)."""
+    flat = x.flatten(-2)
+    rsqrt = torch.rsqrt(flat.float().square().mean(-1, keepdim=True) + HC_EPS)
+    # In the stream's dtype (bf16 under FSDP2, which casts fn to bf16 anyway); coefficients in fp32.
+    return F.linear(flat, fn).float() * rsqrt
+
+
+def _read_streams(x, pre):
+    return (pre.unsqueeze(-1) * x).sum(-2).to(x.dtype)
+
+
+def _sinkhorn(logits):
+    """Doubly stochastic projection of [..., n, n] logits, step for step as DeepSeek-V4's hc_split_sinkhorn."""
+    comb = logits.softmax(-1) + HC_EPS
+    comb = comb / (comb.sum(-2, keepdim=True) + HC_EPS)
+    for _ in range(HC_SINKHORN_ITERS - 1):
+        comb = comb / (comb.sum(-1, keepdim=True) + HC_EPS)
+        comb = comb / (comb.sum(-2, keepdim=True) + HC_EPS)
+    return comb
 
 
 class RoPE(nn.Module):
@@ -432,18 +528,29 @@ class TransformerBlock(nn.Module):
         norm_fn,
         attention_fn,
         ff_layer_fn,
+        dmodel,
+        residual_streams,
     ):
         super().__init__()
         self.log_name = f"block[{block_id}]"
+        residual = Residual
+        if residual_streams > 1:
+            # Both sublayers of block i read stream i mod n at init, as in DeepSeek-V4's checkpoint.
+            residual = partial(
+                HyperResidual,
+                n_streams=residual_streams,
+                dmodel=dmodel,
+                read_stream=block_id % residual_streams,
+            )
 
         # attention_fn takes the block id so the attention type can vary per
         # layer (see src.core.attention.build_attention and the mix patterns).
-        self.attention_layer = Residual(
+        self.attention_layer = residual(
             norm=norm_fn(),
             layer=attention_fn(block_id),
             log_name=f"{self.log_name}/residual_attention",
         )
-        self.ff_layer = Residual(
+        self.ff_layer = residual(
             norm=norm_fn(),
             layer=ff_layer_fn(),
             log_name=f"{self.log_name}/residual_feedforward",
@@ -481,6 +588,7 @@ class TransformerEncoder(nn.Module):
         n_blocks: int,
         dmodel: int,
         loop,
+        residual_streams: int,
     ):
         super().__init__()
         self.blocks = nn.ModuleList([block_fn(i) for i in range(n_blocks)])
@@ -512,6 +620,15 @@ class TransformerEncoder(nn.Module):
             if self.n_loops > 1
             else []
         )
+        if residual_streams < 1:
+            raise ValueError(f"residual_streams must be >= 1, got {residual_streams}")
+        self.residual_streams = residual_streams
+        # mHC's collapse before the head reads stream n_blocks mod n, as if one block further.
+        self.stream_head = (
+            HyperHead(residual_streams, dmodel, n_blocks % residual_streams)
+            if residual_streams > 1
+            else None
+        )
 
     def looped_modules(self):
         """The modules forward runs n_loops times: the core blocks and the injection."""
@@ -519,6 +636,9 @@ class TransformerEncoder(nn.Module):
         return core + ([self.injection] if self.injection is not None else [])
 
     def forward(self, x, block_mask):
+        if self.stream_head is not None:
+            # n identical streams [B, S, n, D], as DeepSeek-V4 repeats the embedding.
+            x = x.unsqueeze(-2).repeat(1, 1, self.residual_streams, 1)
         for block in self.blocks[: self.core_start]:
             x = block(x, block_mask)
         prelude_out = x
@@ -536,6 +656,8 @@ class TransformerEncoder(nn.Module):
             self._merge_moe_calls(moe_calls)
         for block in self.blocks[self.core_end :]:
             x = block(x, block_mask)
+        if self.stream_head is not None:
+            x = self.stream_head(x)
         return x
 
     def _merge_moe_calls(self, moe_calls):

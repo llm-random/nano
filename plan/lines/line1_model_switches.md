@@ -2,23 +2,24 @@
 
 ## Human
 
-Line 1 adds seven model-code switches, one task at a time. Now: Task 4/7, Document masking, done.
-Every switch is off by default, and off means identical training to before.
+Line 1 adds seven model-code switches, one task at a time. Now: Task 6/7, Wider residual, done
+(task 5 waits for its go/no-go). Every switch is off by default, and off means identical
+training to before.
 
 - [x] QK-norm: per-head RMSNorm on q, k before RoPE
 - [x] Output gate: sigmoid gate on attention output; extra projection, FLOPs-matched h12 run
 - [x] NoPE: skip RoPE on chosen layers; h12 (every 4th) ties baseline
 - [x] Document masking: attend only within each document; h12: lower loss, steps 1.6% slower
 - [ ] Indexer sparse attention (tentative): attend to top-k keys
-- [ ] Wider residual (tentative): several parallel residual streams
+- [x] Wider residual: 4 mHC streams; h12: loss −0.023, steps 1.72× slower
 - [ ] nGPT: weights and activations on the unit sphere
 
 **Needs Janek:**
-- Run tasks 5 and 6 in parallel once 4 lands? Recommended: yes.
 - Before task 5: still wanted, and at what sequence length and k?
 - Decided 2026-12-02, yes: the loaders read sequence_length + 1 tokens, so the model input is 1024, not 1023.
+- Add wider residual to the feature_compare2 runs? Its config now matches the new base (14,850 steps, ~1.7× the baseline's run time).
 
-**Last change:** 2026-12-02: model input now 1024; the h12 baseline and every feature run are set to rerun with a new seed, tagged feature_compare2.
+**Last change:** 2026-12-07: wider residual rebased and ready to land. Its batch-64 h12 run had loss 0.023 below the baseline at equal FLOPs, with steps 1.72× slower; a fused kernel can come later.
 
 ## AI
 
@@ -81,7 +82,7 @@ Janek can't review everything, so most calls are yours.
 | 3 | NoPE (RoPE off switch) | done | `common.attention.no_rope_layers`, off (`null`) in `base.yaml`; same syntax as `mix.layers` (`all`, `every_2nd`, `every_4th`, index list). Not in `SWITCHES`: `build_attention` resolves it per layer (`_layer_indices`, factored out of `resolve_layer_types`) and passes `rope: bool` to every builder; `RoPEAttention(rope=False)` builds no `RoPE` module and skips the rotation; `_planned` raises naming `no_rope_layers` when `rope` is false. Tests: `SWITCHES_ON` (an on value per key) beside `SWITCHES_OFF`. No `mfu.py` change. `h12_no_rope` uses `every_4th` (layers 3, 7, 11), 50_000 steps, drops the `baseline` tag. Configs in `configs/jm/feature/`: `tiny_local_no_rope` (`every_4th`), `h12_no_rope`, and `every_4th` in `tiny_local_line1_all`. h12 result (`cfk0xvh4` vs baseline `kiu7rawb`): `final_ce` 3.1085 vs 3.1063 (+0.002, a tie), bf16 `eval/loss` both 3.1094; ahead ~0.006 at 5k–15k steps, behind ~0.002–0.003 from 30k; downstream mean 41.1 vs 41.8% (noise: the gate's lower loss also scored 40.9%); tokens/s within the baseline grid's spread. Janek, 2026-11-27: kept as a feature, no further testing. |
 | 4 | Document masking | done | `common.attention.document_masking`, off (`false`) in `base.yaml`, in `SWITCHES` (planned types raise). `LLM` takes `document_masking` (interpolated) and `eos_token_id` (`0` in `base.yaml`'s model node). When on, `LLM.document_block_mask` builds one `create_block_mask(B=batch, H=None)` per forward: causal AND equal `doc_ids` (exclusive EOS cumsum); RoPE stays global. `block_mask` goes `TransformerEncoder.forward(x, block_mask)` → `TransformerBlock.forward(x, block_mask)` → attention `Residual(x, block_mask=...)` (`Residual.forward(x, **layer_kwargs)`; the FF residual gets none) → `RoPEAttention.forward(x, block_mask)`, which calls `_flex_attention` (borrowed from `origin/ame_improve`, default scale) or, on `None`, the untouched SDPA call. Departures: `block_mask` is a required argument (no default) at every level, including `_PlannedAttention.forward`; `LLM.forward(*args, **kwargs)` became `forward(input_ids)`; token-superposition bags (3-D input) raise with the switch on. Rebased onto `7efc200c` (looped transformer, Muon): the looped encoder passes `block_mask` at all three block calls (prelude, every pass of the core, coda); `qk_clip` with `document_masking` raises at build, because QK-Clip's max-logit path calls the causal flash kernel and would drop the mask. `mfu.py`: one docstring line, count stays dense, so `h12_document_masking` keeps 50_000 steps (drops the `baseline` tag). Configs in `configs/jm/feature/`: `tiny_local_document_masking` (seq 256: 76% of its training sequences hold a boundary, 8.5% at 16), `h12_document_masking` (its run used lem's installed pixi env through an `infrastructure.script` override, since dropped now that this lock is packed), `h12_profile_document_masking` (step profile: masking off/on × input 1023/1024; `LLM.forward` wraps the mask build in a `document_block_mask` profiler range), and the switch in `tiny_local_line1_all`. Compiled path first ran in the h12 run, clean (12 blocks compiled, no recompiles). h12 result (`gv010md5` vs baseline `kiu7rawb`, on lem's installed pixi env): `final_ce` 3.1000 vs 3.1063 (−0.0063); train-loss 5k-step window means lower in every window, −0.013 at 0–5k shrinking to −0.0055 at 45–50k (NoPE's wander ±0.006 around 0); downstream mean (9 tasks, `acc_norm` where present) 40.8 vs 41.8%, plain `acc` 41.1 vs 41.0% (noise band); lambada ppl 465 vs 490. Speed: 563k vs 649k tokens/s (−13%; the baseline LR grid spans 636–654k), step 0.116 vs 0.101 s, MFU 24.3 vs 28.0%; peak memory equal (20.89 GiB, so flex ran fused); downstream eval 130 vs 70 s per eval (1.85×, eager flex unfused). Step profile (`h12_profile_document_masking`, 2026-11-29, masking off/on × input 1023/1024): of the +15 ms/step at input 1023, ~11 ms is flex's kernels (24.6 vs flash's 13.8 ms/step), which run ~1.8× slower when the length isn't a multiple of 128; at input 1024 flex costs only +1.5 ms (forward +2.0, backward −0.5, skipped blocks pay off). The other ~4 ms is building the mask once per forward: 0.7 ms of kernels, the rest GPU idle while the CPU launches its ~75 eager ops. Fixed (2026-11-29; re-profile 2026-11-30: 102.45 vs 100.8 ms/step off, +1.6%, was +15.0 ms; flex kernels 13.6 vs flash 13.8 ms/step; mask build 0.06 ms of kernels, ~0.55 ms span): with masking on, `LLM.forward` pads the input with EOS to a multiple of `FLEX_BLOCK_SIZE` (128) and cuts the padding before the head (causal, so real tokens never see it); `_rope_attention` rounds RoPE's table length up to match; `_create_block_mask` compiles `create_block_mask` on GPU (one graph, no recompile when each forward passes a new `mask_mod`, mask identical to eager). |
 | 5 | Indexer sparse attention (tentative) | todo | |
-| 6 | Wider residual stream (tentative) | todo | |
+| 6 | Wider residual stream (tentative) | done | `common.residual_streams`, off (`1`) in `base.yaml`. Pick: mHC exactly as DeepSeek-V4's `inference/model.py` (dynamic coefficients, 4 streams in the configs). Per sublayer, `HyperConnection` maps the RMS-normalized flattened streams through `fn` (`[(2+n)·n, n·dmodel]`) to pre = σ(α·…+b)+ε, post = 2σ(α·…+b), comb = Sinkhorn(α·…+b) (softmax, then 20 column/row passes, ε 1e-6); the layer reads Σ pre_j x_j, and stream k becomes post_k·out + Σ_j comb[j,k]·x_j. The streams start as copies of the embedding; `HyperHead` (sigmoid pre only) collapses them before `TransformerHead`. Matches a transcription of DeepSeek's `hc_pre`/`hc_post`/`hc_split_sinkhorn` (read, post, comb exact; write 5e-7). Init (the paper gives only α = 0.01, DeepSeek's code none): α 0.01, `fn` 0, b_pre +3 on stream `block_id mod n` and −3 elsewhere (both sublayers; the head reads `n_blocks mod n`), b_post 0, b_res +3 diagonal / −3 off. That is the pattern in DeepSeek-V4-Flash's released biases (pre peaks at stream `layer mod 4` in every layer checked; res sits at ±3 where training left it). At init the 4-stream model computes the 1-stream function (logits within 2e-5). Code: `HyperResidual(Residual)`, which `TransformerBlock` builds when `residual_streams > 1` (1 builds plain `Residual`); `TransformerBlock` takes `dmodel` and `residual_streams`, `TransformerEncoder` takes `residual_streams`; `LLM` is unchanged, since expanding and collapsing happen inside the encoder, so `block_mask` and the looped encoder's injection pass through per stream. Departure: `fn`'s matmul runs in the stream's dtype (bf16 under FSDP2, which casts `fn` to bf16 anyway; the paper uses tf32); coefficients and Sinkhorn run in fp32. Residual metrics keep their names: `residual_stream` is what the sublayer reads (Σ pre_j x_j, before its norm), `updates` is the sublayer output before the post weights. `mfu.py`: `fn` is a per-token matmul, so 6·P is right (h12 +10,690,560 FLOPs/token, +1.25%); the uncounted elementwise mixing is ~0.4% (one docstring line). `h12_wider_residual`: 4 streams on the feature_compare2 base (batch ramp 64/128/256, seed 2026), 14,850 steps (FLOPs-matched at s=1024), tags + `wider_residual`, `feature_compare2`, 6 h limit. Configs in `configs/jm/feature/`: `tiny_local_wider_residual`, `h12_wider_residual`, `h12_profile_wider_residual` (1 vs 4 streams), and `residual_streams: 4` in `tiny_local_line1_all`. Profile (lem job 6485592, 2 GPUs, one job running both points, compiled, no recompiles): step 174.1 vs 98.7 ms (+76%; forward 48 vs 32, backward 119 vs 61 ms), MFU 16.4 vs 28.7%, 376k vs 663k tokens/s, peak memory 27.7 vs 21.3 GiB (+30%). The extra time is memory-bound Triton kernels over the 4×-wide stream (read, write, the comb/pre gradient reductions, the rms before `fn`), the skinny `fn` GEMMs (N=24) and 4× larger bf16 adds. The paper's +6.7% needs fused TileLang kernels with recomputation, at d ≥ 4096, where matmuls dominate. |
 | 7 | nGPT | todo | |
 
 Tasks run in order. Proposal, not decided yet: run 5 and 6 in parallel once 4 has landed (they
@@ -445,8 +446,8 @@ and into your report, not into the diff. Don't add new test files unless your se
 
 #### 6. Wider residual stream (tentative)
 
-- **Key:** a `common.<name>` count of residual streams. 1 is today's `Residual` path,
-  bit-identical.
+- **Key:** `common.residual_streams: 1`, a count of residual streams. 1 is today's `Residual`
+  path, bit-identical.
 - **Structure:** expand after the embedding and collapse before the head. Each sublayer reads a
   learned combination of the streams and writes back with learned weights.
 - **Variant:** start from mHC (DeepSeek-V4 `inference/model.py`, 4 streams, Sinkhorn-projected
@@ -461,6 +462,33 @@ and into your report, not into the diff. Don't add new test files unless your se
 - **Combines:** works with every attention switch and document masking. Raises with nGPT.
 - **Parallel with 5?** It edits the residual and block classes, which the indexer doesn't
   touch, so it could run beside task 5 once task 4 lands.
+- **As built (2026-12-02):**
+  - Variant: dynamic mHC as DeepSeek-V4 ships it. The init comes from DeepSeek-V4-Flash's
+    released `hc_*_base` tensors (read over HTTP range requests), since neither the paper nor the
+    code states one. Every block reading one stream at init (`block_id mod n`) is what breaks
+    the symmetry between the copied streams.
+  - Weight decay: `h12_chinchilla`'s single AdamW group decays the ±3 bias logits toward 0
+    (uniform mixing); `adamw_groups` puts them in the undecayed `vector` group. `fn` is 2-D, so
+    under Muon it is a `hidden` matrix (DeepSeek-V4 gives only mHC biases to AdamW).
+  - Combines with QK-norm, the gate, NoPE, the looped encoder and MoE (tiny_local runs). With
+    document masking, per-document logits equal the document alone (3.6e-6 with 4 streams), and
+    `tiny_local_line1_all` trains on CPU through the flex CPU fallback (200 steps, no NaN).
+  - nGPT doesn't exist yet, so the raise with nGPT is task 7's: build-time error when
+    `ngpt` and `residual_streams > 1` are both on.
+  - The compiled path (`compile_blocks_full`, FSDP2) first ran in `h12_profile_wider_residual`:
+    clean, but steps are 1.76× the baseline's at h12 (see the status row). So
+    `h12_wider_residual` answers loss per FLOP; at equal wall time it would need a fused mHC
+    kernel to compete. On the feature_compare2 base (helios) expect ~3.6 h against the
+    baseline's 2.46 h (`tleodh72`), so the config sets a 6 h limit instead of the inherited 4 h.
+  - Rebased 2026-12-07 onto the 1024-input / feature_compare2 base: with the switch off, the
+    tiny_local loss is bit-identical to the base's; n_steps redone as 14,850.
+  - h12 result on the old base (`01x3v53e`, duplicate `rpul0fhu` agrees to 1e-4, vs baseline
+    `kiu7rawb`, all batch 64, seed 123; their `feature_compare2` tag is wrong, they don't
+    compare with that set): `final_ce` 3.0835 vs 3.1063 (−0.023); 5k-step train-loss window means
+    −0.053 at 0–5k, −0.027 to −0.029 at 25–45k. By the baseline's stable-phase slope (~0.12 per
+    e-fold of steps, rough) that equals 1.2–1.3× the baseline's steps, short of the 1.72× step
+    cost: at equal wall time the baseline would be ~0.04 ahead. Run time 3.14 h, step 173.7 ms,
+    MFU 16.5%, as profiled.
 
 #### 7. nGPT
 

@@ -1,0 +1,11 @@
+# tiny_local with 4 mHC residual streams. Run: pixi run python main.py --config-path configs/jm/feature --config-name tiny_local_wider_residual
+defaults:
+  - ../../tiny_local@_global_
+  - _self_
+
+common:
+  residual_streams: 4
+
+infrastructure:
+  metric_logger:
+    type: stdout
