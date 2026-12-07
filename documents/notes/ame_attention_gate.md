@@ -1,5 +1,8 @@
 # AME attention gates: a read gate and an output gate
 
+**Everything built and tested, in one section:
+[Summary](#summary-implementation-and-testing-2026-12-07) (2026-12-07).**
+
 **Status: finished. The gate tests ran from 2026-11-27 to 2026-11-30. On 2026-12-01 Maciej
 chose `Aelem_sig`, the read gate A elementwise under sigmoid, as the winner: it becomes the new
 standard AME baseline, to be implemented on `ame_main` (not done yet). Stage 2 was not run.**
@@ -35,6 +38,103 @@ What AME is: [ame_implementation.md](ame_implementation.md). The standard models
 would extend: [standard_model_improvements.md](standard_model_improvements.md). The earlier
 *bank* gates acted on Q and K and are a different mechanism
 ([archive/ame_bank_gates_plan.md](archive/ame_bank_gates_plan.md)).
+
+## Summary: implementation and testing (2026-12-07)
+
+**The read gate `Aelem_sig` helps AME and adds nothing to dense. AME trails dense at both
+sizes, with the gate and without it.**
+- **AME:** at 2⁻⁸ the gate lowers the loss by 0.029 (h12) and 0.035 (h16), for 1.7% / 1.0%
+  more time per step. It is the only one of the eight gate arms that won at both sizes, and
+  2⁻⁸ stays its best LR. Maciej made it the AME standard on 12-01
+  ([Outcome](#outcome-maciej-2026-12-01)).
+- **Dense:** at 2⁻⁷, the best LR of both the gated and the ungated model at both sizes, the
+  gate ties: −0.018 (h12) and −0.0145 (h16), for 2.1% / 2.7% more time per step. Its
+  earlier lead, gated at 2⁻⁷ against ungated at the standard LRs (−0.037, −0.058), was the
+  LR step.
+
+**AME against dense, each model at its best LR.** AME − dense is the train loss paired over
+the last 500 steps (same seed and data order); positive means AME trails, and within ±0.022
+is a tie. One seed per run.
+
+With the gate (`Aelem_sig`):
+
+| Size | Model | Version | LR | Neighbouring LRs (vs this run) | `final_ce` | AME − dense |
+|---|---|---|---|---|---:|---:|
+| h12 | **AME + gate** | v4 + gate, `dff` 3072 | **2⁻⁸** (banks 2⁻⁶) | 2⁻⁷ +0.020, 2⁻⁹ +0.044 | 3.1211 | +0.080 |
+| h12 | Dense + gate | v3 + gate, `dff` 2816 | **2⁻⁷** | 2⁻⁶ +0.080 (blew up), 2⁻⁸ +0.031 | 3.0283 | — |
+| h16 | **AME + gate** | v4 + gate, `dff` 4096 | **2⁻⁸** (banks 2⁻⁶) | 2⁻⁷ +0.035, 2⁻⁹ +0.076 (blew up) | 2.8516 | +0.058 |
+| h16 | Dense + gate | v3 + gate, `dff` 3744 | **2⁻⁷** | 2⁻⁶ +0.140 (blew up), 2⁻⁸ +0.018 | 2.7891 | — |
+
+Without the gate:
+
+| Size | Model | Version | LR | Neighbouring LRs (vs this run) | `final_ce` | AME − dense |
+|---|---|---|---|---|---:|---:|
+| h12 | **AME** | v4, `dff` 3328 | **2⁻⁸** (banks 2⁻⁶) | not gridded on v4¹ | 3.1465 | +0.091 |
+| h12 | Dense | v3, `dff` 3072 | **2⁻⁷** | 2⁻⁶ +0.030, 2⁻⁸ +0.020 | 3.0430 | — |
+| h16 | **AME** | v4, `dff` 4448 | **2⁻⁸** (banks 2⁻⁶) | not gridded on v4¹ | 2.8857 | +0.078 |
+| h16 | Dense | v3, `dff` 4096 | **2⁻⁷** | 2⁻⁶ +0.086 (blew up), 2⁻⁸ +0.032 | 2.7959 | — |
+
+- **¹** Ungated AME's 2⁻⁸ comes from the November LR grids, which used older AME recipes.
+  Ungated AME has never run at 2⁻⁷ at h16.
+- **Versions:**
+  - dense v3: GQA with RoPE, QK-norm and the KV shift;
+  - AME v4: id-indexed Q/K banks with an ALiBi ladder, the KV shift and a sink; the banks
+    train at 4× the LR, and the FF is widened by `dmodel/3` so AME matches dense in active
+    parameters;
+  - + gate: `Aelem_sig`, paid for with `dmodel/3` of FF width, so every row matches dense in
+    active parameters ([Matching](#matching)).
+- **Runs:** with the gate, AME `f61hxi18` and `apwaw6a9`, dense `mn4us9qy` and `doma3i9b`;
+  without it, AME `pl7uweqs` and `yp9nytah` (the screens' controls), dense `pc13v40d` and
+  `ykvdysy0`. All four h16 runs are on entropy, 4 GPUs each. At h12, AME ran on entropy and
+  dense on LEM, 1 GPU each; ungated AME's LEM run (`b4jgmwco`) gives the same gaps to within
+  0.002.
+
+**What was built** on `ame_gate` (worktree `~/code/nano-ame-gate`, cut from `ame_main`); not
+merged, not pushed:
+- **AME** (`9299e5aa`, `b97c79d2`, `7d9af3f3`, 11-27): the options `read_gate` (`none`,
+  `elementwise`, `headwise`), `output_gate` (`none`, `elementwise`) and `gate_activation`
+  (`sigmoid`, `silu`), all off by default.
+  - A multiplies the heads' reads by `φ(W_A x)` before `W_O`; B multiplies the attention
+    output before the residual add.
+  - The gates take SwiGLU's init from private generators, so no other weight's init moves.
+  - Eval forwards log each gate's mean and its share of values below 0.05.
+  - Details: [As built](#as-built-on-ame_gate).
+- **Dense** (`d5551aec`, 12-01): the gate code moved into a mixin,
+  `src/core/attention_gates.py`, shared by AME and the dense `gqa` attention. AME is
+  unchanged bit for bit, and dense with the gates off is the pre-gate model bit for bit.
+  Details: [the same gate on the dense model](#the-same-gate-on-the-dense-model-maciej-2026-12-01).
+- **Tests:**
+  - AME: CPU gate 672 passed (baseline 580), slow CPU 9, GPU 39 on h100a; new
+    `tests/test_ame_gates.py` (83 tests).
+  - Dense: CPU gate 796 passed (baseline 675), slow CPU 10; new `tests/test_dense_gates.py`
+    (112 tests at `d5551aec`, plus a pin for each later run config against its base).
+  - No test failed; `black --check` clean.
+
+**What was tested:** 42 training runs and 9 smokes, 11-27 to 12-06.
+
+| Step | Dates | Runs | Result |
+|---|---|---:|---|
+| [Stage 0](#stage-0-before-any-run): GPU tests, a 60-step smoke per h12 arm | 11-27 | 9 smokes | 39 GPU tests passed |
+| [h12 screen](#stage-1-the-screen-9-runs): 8 gate arms and the control at 2⁻⁸, 1 GPU | 11-27 – 11-28 | 9 | `Aelem_sig` the only win (−0.029); 5 ties; 3 losses, each a blow-up |
+| [h16 screen](#the-h16-screen-9-runs-on-4-gpus-maciej-2026-11-28): the same 9 arms, 4 GPUs | 11-28 – 11-29 | 9 | `Aelem_sig` (−0.035) and `AelemB_sig` (−0.027) win; 4 ties; both SiLU-on-B arms blew up |
+| [The blown-up arms at 2⁻⁹](#the-blow-ups-rerun-one-lr-step-lower-5-runs-maciej-2026-11-30) | 11-30 | 5 | none blew up; against the control 1 tie, 4 losses |
+| Decision (Maciej) | 12-01 | — | `Aelem_sig` becomes the AME standard; Stage 2 not run |
+| [LR check, gated AME](#the-lr-check-at-h12-maciej-2026-12-02), 2⁻⁷ and 2⁻⁹ | 12-02 – 12-04 | 4 | 2⁻⁸ stays best at both sizes |
+| [The gate on dense](#runs-h12-and-h16-on-4-gpus-lem-maciej-2026-12-02) at the standard LRs | 12-02 – 12-03 | 3 | ties the ungated model: −0.006 (h12, 2⁻⁸), −0.003 (h16, 2⁻⁹); the 4-GPU h12 run blew up and was rerun on 1 GPU |
+| [LR grid, gated dense](#the-lr-check-at-h16-on-helios-maciej-2026-12-02), with the edge rule | 12-02 – 12-04 | 7 | best 2⁻⁷ at both sizes; 2⁻⁶ blew up at both |
+| [Ungated dense at the gated LRs](#the-ungated-dense-model-at-the-gated-models-lrs-maciej-2026-12-05), with the edge rule | 12-05 – 12-06 | 5 | best 2⁻⁷ too, where the gate ties (−0.018, −0.0145) |
+
+**Open:**
+- **The gate is not on `ame_main` yet.** The 12-01 plan has not started: bring the code over,
+  switch the standard AME configs to `Aelem_sig` with the matched `dff`, and rerun the AME
+  baselines.
+- **Ungated AME's LR is not gridded on v4.** The gate's −0.029 / −0.035 holds at both AME
+  models' best LRs only if 2⁻⁸ is ungated AME's best too. Closing that takes 2⁻⁷ and 2⁻⁹ at
+  both sizes: 4 runs.
+- **The standard dense LRs are below the measured best.** `configs/standard/` runs dense at
+  2⁻⁸ (h12) and 2⁻⁹ (h16); 2⁻⁷ beats them by 0.020 (h12, inside the tie band) and 0.044
+  (h16, across clusters).
+- **Not tested:** a second seed, and h20.
 
 ## Outcome (Maciej, 2026-12-01)
 
