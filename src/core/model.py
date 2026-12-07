@@ -15,6 +15,7 @@ from torch.nn import (
 
 from torch.nn.modules.normalization import RMSNorm as RMSNorm
 
+from src.core.attention_gates import AttentionGates, resolve_gate_options
 from src.core.init_rng import component_init_rng, private_rand
 
 
@@ -234,7 +235,7 @@ class RoPE(nn.Module):
         return x * cos_scaler + x_rotated * sin_scaler
 
 
-class RoPEAttention(nn.Module):
+class RoPEAttention(nn.Module, AttentionGates):
     # QK-norm's temperature and the KV-shift coefficients are scales, not
     # weights: decoupled decay would move them whatever their gradient says --
     # shrink tau, flattening every head, and walk alpha_2/beta_2 toward 0, the
@@ -246,6 +247,10 @@ class RoPEAttention(nn.Module):
     # [kv_heads, 2] is 2-D but no matmul: src.core.mfu would otherwise charge
     # 6*P FLOPs for them. Skipped when absent, like the line above.
     non_matmul_parameters = ("alpha", "beta")
+    # The attention gates' weights (`read_gate_proj`, `output_gate_proj`;
+    # src.core.attention_gates) are in neither list on purpose, as in AME:
+    # they decay like every Linear weight and are matmul weights to
+    # src.core.mfu.
 
     def __init__(
         self,
@@ -266,8 +271,24 @@ class RoPEAttention(nn.Module):
         rope: bool = True,
         qk_norm: bool = False,
         shift: bool = False,
+        read_gate: str = "none",
+        output_gate: str = "none",
+        gate_activation: Optional[str] = None,
+        init_scale: Optional[float] = None,
     ):
         super().__init__()
+        # The attention gates' options (src.core.attention_gates), checked
+        # before anything is built. Only the `gqa` options block reaches them;
+        # mha and mqa build without gates.
+        gate_activation = resolve_gate_options(
+            "gqa", read_gate, output_gate, gate_activation
+        )
+        if gate_activation is not None and init_scale is None:
+            raise ValueError(
+                "gqa attention gates draw their weights by the SwiGLU gate's rule, "
+                "which needs init_scale (build_attention passes the model's); got "
+                "None"
+            )
         self.q_proj = q_proj_fn()
         self.k_proj = k_proj_fn()
         self.v_proj = v_proj_fn()
@@ -326,6 +347,17 @@ class RoPEAttention(nn.Module):
                 c1 = private_rand(kv_heads, 1, tag=f"shift.{name}")
                 setattr(self, name, nn.Parameter(torch.cat([c1, 1.0 - c1], dim=-1)))
 
+        # The attention gates (src.core.attention_gates;
+        # documents/notes/ame_attention_gate.md), AME's own: A on the query
+        # heads' output before W_O, B on W_O's output. Last, so every parameter
+        # above keeps its place in the state dict; drawn from private
+        # generators, so turning one on moves no other init. Off adds no
+        # parameter, and the forward ends in o_proj as before.
+        self.read_gate = read_gate
+        self.output_gate = output_gate
+        self.gate_activation = gate_activation
+        self._init_attention_gates(init_scale)
+
     def forward(self, x):
         query_states = self.q_proj(x)
         key_states = self.k_proj(x)
@@ -380,7 +412,11 @@ class RoPEAttention(nn.Module):
             query=q, key=k, value=v, causal=True, scale=scale
         )
 
-        output = self.o_proj(attention_output.transpose(1, 2).contiguous().flatten(-2))
+        # W_O, with the attention gates around it (src.core.attention_gates).
+        # With both off this is o_proj of the heads' output, as before the gates.
+        output = self._gated_projection(
+            x, attention_output.transpose(1, 2).contiguous().flatten(-2)
+        )
 
         return output
 
@@ -389,6 +425,9 @@ class RoPEAttention(nn.Module):
         backward: the PaLM convention, no causal discount. src.core.mfu reads
         this off every attention module, so each type states its own cost."""
         return 12 * seq_len * self.q_heads * self.dhead
+
+    def extra_repr(self):
+        return self._gate_repr()
 
 
 class GatedFeedForward(nn.Module):

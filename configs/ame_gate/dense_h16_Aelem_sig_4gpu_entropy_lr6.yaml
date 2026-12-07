@@ -1,0 +1,32 @@
+# dense_h16_Aelem_sig_4gpu_entropy_lr7.yaml at LR 2^-6: the edge rule (Maciej, 2026-12-03).
+# In the h16 LR check the gated dense model did best at 2^-7 (doma3i9b, entropy, final_ce
+# 2.7891), the top of the grid 2^-7..2^-10, so one more step up puts the optimum inside the
+# grid. Same cluster, GPUs and seed as the 2^-7 run; only the LR, the run's names and the
+# final checkpoint's folder differ (tests/test_dense_gates.py). One submit = 1 run.
+defaults:
+  - dense_h16_Aelem_sig_4gpu_entropy_lr7
+  - _self_
+
+trainer:
+  learning_rate: 6 # LR = 2^-6
+  checkpoint:
+    save:
+      path: /storage_nvme_3/mstefaniak/ame_gate_dense_h16/lr6 # final checkpoint only
+
+infrastructure:
+  slurm:
+    job-name: gate_dense_h16_4g_ent_lr6
+  metric_logger:
+    name: gate_dense_h16_Aelem_sig_lr6_v3_4gpu_entropy
+    tags:
+      - dense
+      - h16
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - dff_matched
+      - 4gpu
+      - entropy
+      - lr6

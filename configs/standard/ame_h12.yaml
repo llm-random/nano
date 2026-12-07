@@ -1,7 +1,8 @@
 # The standard AME model at h12: S2-PS (AME + ALiBi ladder + KV shift + sink)
-# with the bank init sigma = 1e-4 and the banks at 4x the learning rate.
-# Decided by Maciej on 2026-11-21 (documents/notes/standard_model_improvements.md,
-# "Decisions"). One submit = 1 run.
+# with the bank init sigma = 1e-4, the banks at 4x the learning rate and, since
+# recipe v5, the attention read gate Aelem_sig. Decided by Maciej on 2026-11-21
+# (documents/notes/standard_model_improvements.md, "Decisions"); the gate on
+# 2026-12-01 (recipe v5 below). One submit = 1 run.
 #
 # The recipe of W&B zdmv3qci (settle_runs_improve:
 # configs/ame_improve/ame_h12_ps_bank4_std1e4.yaml, final_ce 3.0312); only the
@@ -32,6 +33,20 @@
 # pair with v3 AME in data order, steps, schedule and every other part's init,
 # and with v3 dense in data order, steps and schedule: hence the _v4 run name
 # and the standard_v4 tag.
+#
+# Recipe v5 (2026-12-07, AME only): the attention read gate A, elementwise,
+# under sigmoid (Aelem_sig; common.attention.ame below,
+# src/core/attention_gates.py), chosen by Maciej on 2026-12-01
+# (documents/notes/ame_attention_gate.md, "Outcome"). It multiplies the heads'
+# read by sigmoid(W_A x) before W_O. W_A adds dmodel^2 weights per layer, so the
+# FF gives back the dmodel/3 of width that v4 added: dff is dense's own again
+# (common.dff below). At 2^-8 the gate lowered the loss against v4 by 0.029 at
+# h12 and 0.035 at h16 (train loss paired over the last 500 steps; W&B f61hxi18
+# against pl7uweqs, apwaw6a9 against yp9nytah, all on entropy), for 1.7% / 1.0%
+# more time per step, and 2^-8 stayed its best LR (LR checks, 2026-12-02 to
+# 12-05). Only the FF (a new shape) and W_A (new, drawn from its own generator)
+# init differently from v4 at the same seed, so these runs pair with v4 in data
+# order, steps and schedule: hence the _v5 run name and the standard_v5 tag.
 defaults:
   - /base_schema
   - ../_misc@_here_: default
@@ -45,11 +60,12 @@ defaults:
 common:
   sequence_length: 2049 # the model sees 2048 = 16 x 128, so flex blocks align
   batch_size: 512 # sequences per optimizer step = 1,048,576 tokens
-  # Recipe v4: 32 * round(26H/3) = 256H + 64H/3 rounded to 32, i.e. dense's
-  # dff + dmodel/3 = 3072 + 256 = 3328. AME then has dense h12's active
-  # parameters (a token reads one row of each bank) to +37,152, +0.02%: its
-  # bank rows, sinks and scalars. Training FLOPs per token match to +0.01%.
-  dff: ${eval:'32 * round(26 * ${common.h} / 3)'}
+  # Recipe v5: 32 * round((26 - 2k) * H / 3) with k = 1 elementwise gate, i.e.
+  # 256H = 3072, dense h12's own dff: the gate's dmodel^2 weights per layer take
+  # the dmodel/3 of FF width that v4 added (3328). AME then has dense h12's
+  # active parameters (a token reads one row of each bank) to +37,152, +0.02%:
+  # its bank rows, sinks and scalars. Training FLOPs per token match to +0.01%.
+  dff: 3072
   # shift: true learns (alpha_1, alpha_2) and (beta_1, beta_2) per head and
   # layer. slopes is unset, so AME uses its ALiBi ladder (horizons 16 to 8192).
   # The sink and bank_gate: none are defaults.
@@ -58,6 +74,8 @@ common:
     ame:
       shift: true
       bank_init_std: 1.0e-4 # N(0, sigma^2) bank rows; also the code default under the QK-norm since 2026-11-25
+      read_gate: elementwise # A: phi(W_A x) on the heads' read, per channel, before W_O
+      gate_activation: sigmoid # phi; also the default once a gate is on
 
 compile_blocks_full: true
 
@@ -82,16 +100,17 @@ infrastructure:
   slurm:
     gres: gpu:hopper:1
     job-name: std_ame_h12
-    time: "0-07:00:00" # the run takes about 4.5 h on LEM; no mid-run checkpoints
+    time: "0-07:00:00" # v4 took about 4.5 h on LEM, the gate adds ~2% per step; no mid-run checkpoints
     exclude: r16-11 # bad GPU (2026-11-06)
   metric_logger:
     project_name: nano-ame
-    name: std_ame_h12_lr8_v4
+    name: std_ame_h12_lr8_v5
     tags:
       - ame
       - h12
       - standard
-      - standard_v4
+      - standard_v5
       - bank_lr4
       - bank_std1e4
       - dff_matched
+      - gate_Aelem_sig

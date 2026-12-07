@@ -1,0 +1,29 @@
+# dense_h16_Aelem_sig_4gpu_helios.yaml at LR 2^-8, one step above dense h16's 2^-9: the
+# h16 LR check (Maciej, 2026-12-02), whether 2^-9 is still the best LR for the gated
+# dense model after the changes made since it was tuned. 2^-8 was unstable at h16 before
+# the QK-norm (configs/standard/dense_h16.yaml). Only the LR and the run's names differ
+# from the base (tests/test_dense_gates.py). One submit = 1 run.
+defaults:
+  - dense_h16_Aelem_sig_4gpu_helios
+  - _self_
+
+trainer:
+  learning_rate: 8 # LR = 2^-8
+
+infrastructure:
+  slurm:
+    job-name: gate_dense_h16_4g_hel_lr8
+  metric_logger:
+    name: gate_dense_h16_Aelem_sig_lr8_v3_4gpu_helios
+    tags:
+      - dense
+      - h16
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - dff_matched
+      - 4gpu
+      - helios
+      - lr8

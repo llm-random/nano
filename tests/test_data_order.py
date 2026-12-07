@@ -39,6 +39,10 @@ STANDARD_CONFIGS = [
     "dense_h16",
     "ame_h20",
     "dense_h20",
+    "ame_h16_4gpu",
+    "dense_h16_4gpu",
+    "ame_h20_4gpu",
+    "dense_h20_4gpu",
 ]
 EOS = 0
 SEQ = 8
@@ -161,7 +165,8 @@ def test_the_standard_runs_read_the_whole_stream_and_split_evenly(name):
 
 def test_the_job_gpu_count_comes_from_the_gres():
     assert job_gpu_count(_standard("ame_h12")) == 1
-    assert job_gpu_count(_standard("ame_h20")) == 4
+    assert job_gpu_count(_standard("ame_h20")) == 1
+    assert job_gpu_count(_standard("ame_h20_4gpu")) == 4
     two_nodes = OmegaConf.create(
         {"infrastructure": {"slurm": {"gres": "gpu:h100:4", "nodes": 2}}}
     )

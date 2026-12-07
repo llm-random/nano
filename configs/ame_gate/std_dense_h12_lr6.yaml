@@ -1,0 +1,26 @@
+# std_dense_h12_lr7.yaml at LR 2^-6, two steps above dense h12's tuned 2^-8: the edge rule
+# (Maciej, 2026-12-03). The ungated model did better at 2^-7 (pc13v40d, final_ce 3.0430)
+# than at 2^-8 (m8iemgcw, 3.0664), the top of its grid, so one more step up puts the
+# optimum inside the grid. Only the LR and the run's names differ from the 2^-7 config
+# (tests/test_dense_gates.py). It pairs with pc13v40d and m8iemgcw (ungated) and 3zlmp3vn
+# (gated 2^-6, blew up at step 1104): LEM, 1 GPU, the same seed. One submit = 1 run.
+defaults:
+  - std_dense_h12_lr7
+  - _self_
+
+trainer:
+  learning_rate: 6 # LR = 2^-6
+
+infrastructure:
+  slurm:
+    job-name: std_dense_h12_lr6
+  metric_logger:
+    name: std_dense_h12_lr6_v3
+    tags:
+      - dense
+      - h12
+      - standard
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - lr6

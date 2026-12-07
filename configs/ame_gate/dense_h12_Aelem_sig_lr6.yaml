@@ -1,0 +1,30 @@
+# dense_h12_Aelem_sig.yaml at LR 2^-6, two steps above dense h12's 2^-8: the edge rule
+# (Maciej, 2026-12-03). In the h12 LR check the gated dense model did best at 2^-7
+# (mn4us9qy, final_ce 3.0283), the top of the grid 2^-7..2^-9, so one more step up puts
+# the optimum inside the grid. Only the LR, the run's names and the time limit differ
+# from the base (tests/test_dense_gates.py). One submit = 1 run.
+defaults:
+  - dense_h12_Aelem_sig
+  - _self_
+
+trainer:
+  learning_rate: 6 # LR = 2^-6
+
+infrastructure:
+  slurm:
+    job-name: gate_dense_h12_Aelem_sig_lr6
+    # 10 h, not the base's 7 h: on 12-03 LEM's Lustre stalled the data loader for hours
+    # and two 7 h runs of the LR check ended TIMEOUT before their final_ce.
+    time: "0-10:00:00"
+  metric_logger:
+    name: gate_dense_h12_Aelem_sig_lr6_v3
+    tags:
+      - dense
+      - h12
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - dff_matched
+      - lr6

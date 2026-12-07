@@ -1,8 +1,9 @@
 # Standard AME and dense models
 
-**Status:** decided by Maciej on 2026-11-21, and merged into `ame_main` on 2026-11-22.
-Nothing is open. The [implementation plan](#implementation-plan) at the end gathered the
-approved features on branch `standard_models`.
+**Status:** decided by Maciej on 2026-11-21, and merged into `ame_main` on 2026-11-22. The
+[implementation plan](#implementation-plan) at the end gathered the approved features on
+branch `standard_models`. **One change is decided and not yet implemented:** the read gate
+`Aelem_sig` joins the standard AME model (Maciej, 2026-12-01; the [AME table](#ame) below).
 
 **Implementation (2026-11-22): merged** as `7597f382`. Steps 7–9 pass: the CPU and GPU
 tests, 60-step smokes of all six configs, and both h12 reproductions. The first AME
@@ -27,6 +28,8 @@ row says otherwise. Negative is better. For AME, a change under 0.022 is a tie
 | Bank gates B1, B2, B3 | **Rejected**: no gain | B1 +0.07 to +0.11; B2 and B3 ties | — |
 | New init bundle (Xavier embedding and head, pkmf Linears, no embedding weight decay) | **Rejected**: no gain | +0.014 (h16: +0.032) | — |
 | Feed-forward widened by dmodel/3: `dff = 32·round(26H/3)`, 3328, 4448 and 5536 at h12, h16 and h20 ([AMEm](../concepts/ame-model.md#amem--the-matched-variant)) | **Apply** (Maciej, 2026-11-27), recipe v4: AME then matches dense of the same H in active parameters and training FLOPs per token, so the dense baseline stays as it is. Without it AME has 3.8%, 4.7% and 5.3% fewer active parameters | Not measured. Chinchilla's parameter term predicts about −0.008 at h12 | +4.0%, +4.9% and +5.1% training FLOPs per token |
+| Attention read gate `Aelem_sig`: A elementwise, sigmoid, on the heads' reads before `W_O` (`read_gate: elementwise`, `gate_activation: sigmoid`), at dense's `dff` (3072, 4096 and 5120) to stay matched | **Apply** (Maciej, 2026-12-01): recipe v5, on `ame_main` since 2026-12-07 (PR #207). [ame_attention_gate.md](ame_attention_gate.md) | −0.029 at h12, −0.035 at h16, against AME v4 (entropy, one seed each) | +1.7% / +1.0% s/step, +3.5% / +2.1% peak memory |
+| The other attention gates: headwise A, the output gate B, A + B, and every gate under SiLU | **Not chosen** (2026-12-01): ties or losses at 2⁻⁸, blow-ups for headwise A and SiLU on B, and no win at 2⁻⁹ ([ame_attention_gate.md](ame_attention_gate.md#outcome-maciej-2026-12-01)) | −0.027 (`AelemB_sig`, h16 only) to +0.078 | +0.9–3.1% s/step |
 
 ### Dense
 
@@ -70,22 +73,40 @@ are recipe v3:** the held-out set is the end of each of FineWeb's 64 segments (P
 training rows shift with it, and v3 runs pair with no earlier run, in `final_ce` or in train
 batches (`29a04918`). **AME is recipe v4 since 2026-11-27:** its feed-forward is dense's plus
 dmodel/3 ([AMEm](../concepts/ame-model.md#amem--the-matched-variant)), so it matches dense of
-the same H in active parameters and training FLOPs; dense stays v3. Every version and what it
-pairs with:
+the same H in active parameters and training FLOPs; dense stays v3. **AME is recipe v5 since
+2026-12-07:** the read gate `Aelem_sig` (in the table above), paid for with the dmodel/3 of
+FF width that v4 added, so its `dff` is dense's again and it stays matched. Every version and
+what it pairs with:
 [comparing-runs.md](../concepts/comparing-runs.md#which-runs-pair). Neither config has a
 `document_mask` key: it exists only on the rejected branch `doc_mask`.
+
+**All six run on one H100 since 2026-11-27** (Maciej). h12 and h16 always did; h20 ran on 4
+GPUs under FSDP2. At h20 both models now train at micro-batch 4 × 128 without FSDP2: 4 is
+the largest AME h20 fits beside its whole banks, and dense matches it as at h12 and h16. That
+puts all six on one precision path, autocast bf16, at a 3-day limit, about 2 days a run. The
+data order does not depend on the GPU count, and no h20 run of v3 or v4 existed, so the
+names stay.
+
+**Each h16 and h20 config also has a 4-GPU twin**, `<config>_4gpu.yaml` (Maciej,
+2026-11-27), with run names ending in `_4gpu` and the tag `4gpu`. Each twin inherits its 1-GPU
+file and changes only the parallel settings: FSDP2, AME's banks column-sharded over the four
+GPUs, and micro-batch 16. The h20 twins are exactly the recipe h20 had until then. A twin
+starts from the same weights and reads the same batches as its 1-GPU run, so the two differ
+only in numerics.
 
 AME:
 
 ```yaml
 common:
-  dff: ${eval:'32 * round(26 * ${common.h} / 3)'}  # dense's dff + dmodel/3 (recipe v4)
+  dff: 3072                  # 256·H, dense's dff (4096 at h16, 5120 at h20): recipe v5
   attention:
     type: ame
     ame:
       shift: true            # default; the ALiBi ladder and the sink are defaults too
       bank_init_std: 1.0e-4  # also the default under the QK-norm since 2026-11-25
       bank_gate: none        # default
+      read_gate: elementwise # recipe v5: the read gate A, Aelem_sig
+      gate_activation: sigmoid
 trainer:
   learning_rate: 8           # LR 2^-8 at h12, h16 and h20
   bank_lr_ratio: 4           # also the default

@@ -66,6 +66,24 @@ reaches the scores; "none" is the model above, bit for bit:
 `context` and `stem` read the hidden state, so their scores are no longer a
 function of ids and distance alone; the instrumentation that assumes they are
 (`score_matrix`, `attention_diagnostics`) refuses them rather than feed x = 0.
+
+**Attention gates** (`read_gate`, `output_gate`; documents/notes/ame_attention_gate.md;
+one implementation, shared with the dense attention: src.core.attention_gates).
+Two gates in the style of the feed-forward's SwiGLU gate, on the attention's output
+side, each on or off on its own. `x` is the layer's normalized input, `r` the heads'
+read (the kernel's output) and `phi` the one `gate_activation`, sigmoid unless set
+to silu; "none" for both is the model above, bit for bit:
+
+    read_gate    (A)  W_O (phi(W_A x) (.) r): before W_O mixes the heads, per
+                      channel (elementwise, W_A is dmodel -> H*d) or per head
+                      (headwise, dmodel -> H)
+    output_gate  (B)  phi(W_B x) (.) W_O r: the attention's output, per residual
+                      channel, before the residual add
+
+Neither enters q.k: the scores, the score table and the kernels are unchanged,
+and the gates decide from the context how much of the read is used. Their values
+are read out in eval forwards only (`gate_statistics`), so the training graph
+carries no readout.
 """
 
 import math
@@ -75,7 +93,17 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.core.init_rng import private_generator, private_rand
+# The attention gates live in src.core.attention_gates, shared with the dense
+# attention; their enums stay importable from here.
+from src.core.attention_gates import (  # noqa: F401
+    GATE_ACTIVATIONS,
+    OUTPUT_GATES,
+    READ_GATES,
+    AttentionGates,
+    resolve_gate_options,
+)
+from src.core.attention_gates import rng_neutral_linear as _rng_neutral_linear
+from src.core.init_rng import private_rand
 from src.core.model import Linear, llm_random_weight_init
 
 # The values `bank_gate` takes. One enum rather than a boolean per mechanism, so
@@ -146,19 +174,6 @@ def _with_trust_columns(bank, heads, init=CONFIDENCE_INIT):
             wide[:, :width] = bank.weight
             wide[:, width:] = math.log(init / (1.0 - init))
     return nn.Embedding(vocab, width + heads, _weight=wide)
-
-
-def _rng_neutral_linear(in_features, out_features, bias, device):
-    """An nn.Linear whose construction draws nothing from the global RNG.
-
-    nn.Linear's own reset_parameters draws a Kaiming init; on the meta device it
-    draws nothing, and `to_empty` then allocates on the real device. The caller
-    fills the weights. Keeping the global stream untouched is what keeps every
-    later parameter (this layer's v_proj, the next blocks) identical across the
-    gate arms.
-    """
-    layer = nn.Linear(in_features, out_features, bias=bias, device="meta")
-    return layer.to_empty(device=device)
 
 
 def _full(tensor):
@@ -246,7 +261,7 @@ def horizon_ladder(n_heads, tau, seq_len, min_horizon, horizon_factor):
     return tau / torch.pow(2.0, exponents)
 
 
-class AMEAttention(nn.Module):
+class AMEAttention(nn.Module, AttentionGates):
     """One AME attention layer: id-indexed Q/K banks, ordinary values.
 
     Declares `wants_token_ids`, which is how `src.core.model.Residual` knows to
@@ -302,6 +317,10 @@ class AMEAttention(nn.Module):
     # vectors are scales of the same kind as the sink. Names a layer does not
     # have -- or, for ST's bias-free gate, `gate.bias` resolving to None -- are
     # skipped by parameter_groups.
+    #
+    # The attention gates' weights (`read_gate_proj`, `output_gate_proj`) are
+    # not here on purpose: they decay like every Linear weight, and they are
+    # matmul weights to src.core.mfu and not banks to the optimizer.
     no_weight_decay_parameters = (
         "tau",
         "alpha",
@@ -338,6 +357,9 @@ class AMEAttention(nn.Module):
         bank_init_std=None,
         bank_gate="none",
         confidence_init=CONFIDENCE_INIT,
+        read_gate="none",
+        output_gate="none",
+        gate_activation=None,
         shift=True,
         pin_alpha=False,
         pin_beta=False,
@@ -369,8 +391,18 @@ class AMEAttention(nn.Module):
                 f"ame confidence_init={confidence_init!r} applies only to "
                 f"bank_gate=confidence, got bank_gate={bank_gate!r}"
             )
+        # The attention gates' options (src.core.attention_gates), checked
+        # before anything is built.
+        gate_activation = resolve_gate_options(
+            "ame", read_gate, output_gate, gate_activation
+        )
         self.bank_gate = bank_gate
         self.confidence_init = confidence_init
+        self.read_gate = read_gate
+        self.output_gate = output_gate
+        # The activation that runs: unset is sigmoid once a gate is on, and
+        # None while both gates are off (resolve_gate_options).
+        self.gate_activation = gate_activation
         self.dmodel = dmodel
         self.q_heads = q_heads
         # Kept so the registry's introspection (and get_model_dimensions) finds
@@ -470,6 +502,11 @@ class AMEAttention(nn.Module):
         # Last, so every parameter above keeps its place in the state dict, and
         # none of them draws from the global RNG (see the helpers' docstrings).
         self._init_gate(bank_gate, init_scale)
+        # The attention gates after that, for the same two reasons: their
+        # weights follow every entry above in the state dict, and they draw from
+        # private generators, so turning one on moves no other init.
+        # It also starts their eval readout, running sums per gate.
+        self._init_attention_gates(init_scale)
 
     def _init_gate(self, bank_gate, init_scale):
         """The parameters of the B2, B3 and ST gates. B1's live in the banks."""
@@ -490,16 +527,7 @@ class AMEAttention(nn.Module):
         elif bank_gate == "stem":
             # ST: a dmodel -> H*d gate under silu, initialized by the rule the
             # SwiGLU gate uses, drawn from a private generator.
-            self.gate = _rng_neutral_linear(self.dmodel, datt, False, device)
-            if not self.gate.weight.is_meta:
-                # On the CPU, where the private generator lives, even when the
-                # model is built under a CUDA default device; then copied over.
-                draw = torch.empty(datt, self.dmodel, device="cpu")
-                llm_random_weight_init(self.dmodel, init_scale)(
-                    draw, generator=private_generator("stem")
-                )
-                with torch.no_grad():
-                    self.gate.weight.copy_(draw)
+            self.gate = self._private_linear(datt, "stem", init_scale)
 
     @property
     def scores_read_hidden_state(self):
@@ -783,7 +811,10 @@ class AMEAttention(nn.Module):
         attend = self._attend_flex if use_flex else self._attend_reference
         out = attend(q, k, v)
         out = out.transpose(1, 2).reshape(batch, seq_len, self.q_heads * self.dhead)
-        return self.o_proj(out)
+        # W_O, with the attention gates around it (src.core.attention_gates):
+        # they act on the kernel's output and on W_O's, never inside the kernel.
+        # With both off this is o_proj(out), the forward without gates.
+        return self._gated_projection(x, out)
 
     # ---- kernels -------------------------------------------------------------
     #
@@ -1046,6 +1077,8 @@ class AMEAttention(nn.Module):
         instead of the full `[B, H, n, n]` -- about 21 MB rather than 336 MB at
         h20, once per heavy-metric interval.
 
+        With a sink, `sink_mass/mean` is the share of the attention it takes.
+
         Entropy is reported twice. The raw mean is in nats; it is dominated by
         position, because query row `i` can only see `i + 1` keys and an early
         row is near-zero whatever the head is doing. The **normalized** figure
@@ -1086,7 +1119,7 @@ class AMEAttention(nn.Module):
         ceiling = visible.log().clamp_min(1e-6).view(1, 1, -1)
         k_eff = min(top_k, weights.shape[-1])
 
-        return {
+        readout = {
             "attention_entropy/nats": entropy.mean().item(),
             "attention_entropy/normalized": (entropy / ceiling).mean().item(),
             f"top{k_eff}_mass/mean": weights.topk(k_eff, dim=-1)
@@ -1094,6 +1127,13 @@ class AMEAttention(nn.Module):
             .mean()
             .item(),
         }
+        if offset:
+            # The share of attention the learned sink (kv column 0) takes,
+            # over the sampled rows and every head. Qwen's gated attention
+            # reads the gate as doing the sink's job, so this is the readout
+            # that says whether AME's attention gates do (ame_attention_gate.md).
+            readout["sink_mass/mean"] = weights[..., :offset].sum(-1).mean().item()
+        return readout
 
     def attention_score_flops_per_token(self, seq_len):
         """QK^T and AV, the PaLM convention: 2*s*datt each per token forward,
@@ -1114,4 +1154,5 @@ class AMEAttention(nn.Module):
                 if self.bank_gate == "confidence"
                 else ""
             )
+            + f", {self._gate_repr()}"
         )

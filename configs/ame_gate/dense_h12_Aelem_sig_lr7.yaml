@@ -1,0 +1,26 @@
+# dense_h12_Aelem_sig.yaml at LR 2^-7, one step above dense h12's 2^-8: the LR check
+# (Maciej, 2026-12-02), whether 2^-8 is still the best LR for the gated dense model
+# after the changes made since it was tuned. Only the LR and the run's names differ
+# from the base (tests/test_dense_gates.py). One submit = 1 run.
+defaults:
+  - dense_h12_Aelem_sig
+  - _self_
+
+trainer:
+  learning_rate: 7 # LR = 2^-7
+
+infrastructure:
+  slurm:
+    job-name: gate_dense_h12_Aelem_sig_lr7
+  metric_logger:
+    name: gate_dense_h12_Aelem_sig_lr7_v3
+    tags:
+      - dense
+      - h12
+      - ame_gate
+      - gate_Aelem_sig
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - dff_matched
+      - lr7

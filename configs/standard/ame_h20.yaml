@@ -1,23 +1,34 @@
 # The standard AME model at h20: S2-PS (AME + ALiBi ladder + KV shift + sink)
-# with the bank init sigma = 1e-4 and the banks at 4x the learning rate, on 16B
-# tokens on one LEM node (4 H100). Decided by Maciej on 2026-11-21
-# (documents/notes/standard_model_improvements.md, "Decisions"). One submit =
-# 1 run. Never trained with the small bank init or the 4x banks at this size.
+# with the bank init sigma = 1e-4, the banks at 4x the learning rate and, since
+# recipe v5, the attention read gate Aelem_sig, on 16B tokens on one H100 (LEM).
+# Decided by Maciej on 2026-11-21 (documents/notes/standard_model_improvements.md,
+# "Decisions"); the gate on 2026-12-01 (recipe v5 below). One submit = 1 run.
+# Never trained with the small bank init or the 4x banks at this size.
 #
 # A copy of configs/stage_2c/ame_h20_pe_shift.yaml (S2c-PS). Only these differ:
 #   - trainer.learning_rate: 8, where that file leaves it null: the best AME
 #     h20 run is at 2^-8 (tg4h4g66, final_ce 2.5596);
-#   - common.attention.ame.bank_init_std: 1.0e-4 and trainer.bank_lr_ratio: 4.0;
-#     the column-sharded banks (mem_parallel_size: 4) slice the full bank drawn
-#     at this sigma, and their own optimizer steps at 4x the lr;
+#   - common.attention.ame.bank_init_std: 1.0e-4 and trainer.bank_lr_ratio: 4.0:
+#     the banks are drawn at this sigma and take their own optimizer steps at
+#     4x the lr;
+#   - one GPU instead of four (below);
 #   - the r16-11 exclusion, here instead of on the command line, and the run
 #     name, tags and comments.
 # Pair with tg4h4g66: the same seed, data order, steps and schedule. No
 # document mask and no bank gate (both rejected, 2026-11-21).
 #
-# FSDP2 is on. alpha/beta, tau and the horizons are logged since the readout
-# fix on standard_models; attention entropy and top-k mass are not, because
-# they need the unsharded banks (src/core/ame.py, AMEAttention.instrumentation).
+# One GPU (2026-11-27, Maciej: every standard run on one GPU). S2c-PS and this
+# file until then ran on 4 GPUs, the backbone under FSDP2 and the banks
+# column-sharded over all four. On one GPU the banks are whole
+# (mem_parallel_size: 1, the hand-managed bank path) and FSDP2 is off, so bf16
+# comes from autocast: the precision path of every h12 and h16 standard run.
+# Micro-batch 4 is the largest that fits. The banks' state alone takes 43.2 GiB,
+# and micro-batch 8 runs out of memory on the logits (ame_optimization_report.md
+# §1.15-1.16). Micro-batch 4 peaked at 67.7 GiB with compile_blocks_full (§1.22,
+# at the v3 dff). The data order does not depend on the GPU count or the
+# micro-batch (world_size_independent, since c5097166). With the banks whole,
+# every readout logs, attention entropy and top-k mass included (src/core/ame.py,
+# AMEAttention.instrumentation).
 #
 # Recipe v2 (2026-11-25; documents/notes/archive/review_issues.md, N6-N8): each part of
 # the model now initializes from its own seed (src/core/init_rng.py), so the same
@@ -42,6 +53,23 @@
 # pair with v3 AME in data order, steps, schedule and every other part's init,
 # and with v3 dense in data order, steps and schedule: hence the _v4 run name
 # and the standard_v4 tag.
+#
+# Recipe v5 (2026-12-07, AME only): the attention read gate A, elementwise,
+# under sigmoid (Aelem_sig; common.attention.ame below,
+# src/core/attention_gates.py), chosen by Maciej on 2026-12-01
+# (documents/notes/ame_attention_gate.md, "Outcome"). It multiplies the heads'
+# read by sigmoid(W_A x) before W_O. W_A adds dmodel^2 weights per layer, so the
+# FF gives back the dmodel/3 of width that v4 added: dff is dense's own again
+# (common.dff below). At 2^-8 the gate lowered the loss against v4 by 0.029 at
+# h12 and 0.035 at h16 (train loss paired over the last 500 steps; W&B f61hxi18
+# against pl7uweqs, apwaw6a9 against yp9nytah, all on entropy), for 1.7% / 1.0%
+# more time per step, and 2^-8 stayed its best LR (LR checks, 2026-12-02 to
+# 12-05). Only the FF (a new shape) and W_A (new, drawn from its own generator)
+# init differently from v4 at the same seed, so these runs pair with v4 in data
+# order, steps and schedule: hence the _v5 run name and the standard_v5 tag.
+# The gate has never run at h20. At h12 and h16 it took 3.5% / 2.1% more peak
+# memory than v4; here, at v5's dff (v3's), micro-batch 4 peaked at 67.7 GiB
+# on one GPU without it (One GPU, above).
 defaults:
   - /base_schema
   - ../_misc@_here_: default
@@ -55,11 +83,12 @@ defaults:
 common:
   sequence_length: 2049 # the model sees 2048 = 16 x 128, so flex blocks align
   batch_size: 512 # sequences per optimizer step = 1,048,576 tokens
-  # Recipe v4: 32 * round(26H/3) = 256H + 64H/3 rounded to 32, i.e. dense's
-  # dff + dmodel/3 = 5120 + 426.7, rounded to 5536. AME then has dense h20's
-  # active parameters (a token reads one row of each bank) to -716,000, -0.12%,
-  # and its training FLOPs per token to -0.12%.
-  dff: ${eval:'32 * round(26 * ${common.h} / 3)'}
+  # Recipe v5: 32 * round((26 - 2k) * H / 3) with k = 1 elementwise gate, i.e.
+  # 256H = 5120, dense h20's own dff: the gate's dmodel^2 weights per layer take
+  # the dmodel/3 of FF width that v4 added (5536). AME then has dense h20's
+  # active parameters (a token reads one row of each bank) to +103,200, +0.02%,
+  # and its training FLOPs per token to +0.01%.
+  dff: 5120
   # shift: true learns (alpha_1, alpha_2) and (beta_1, beta_2) per head and
   # layer. slopes is unset, so AME uses its ALiBi ladder: horizons from 16 to
   # 8192 tokens spread over the 20 heads. The sink and bank_gate: none are
@@ -69,21 +98,17 @@ common:
     ame:
       shift: true
       bank_init_std: 1.0e-4 # N(0, sigma^2) bank rows; also the code default under the QK-norm since 2026-11-25
+      read_gate: elementwise # A: phi(W_A x) on the heads' read, per channel, before W_O
+      gate_activation: sigmoid # phi; also the default once a gate is on
 
 compile_blocks_full: true
 
 trainer:
-  # 4 GPUs, micro-batch 16 per GPU: 4 x 16 x 8 = 512 sequences per step.
-  # AME h20 fits 4 GPUs only with the backbone under FSDP2 and the banks
-  # column-sharded over all four (mem_parallel_size 1 or 2 runs out of memory,
-  # ame_optimization_report.md §1.3). FSDP2's MixedPrecisionPolicy computes in
-  # bf16, so autocast is off.
-  gradient_accumulation_steps: 8 # micro-batch 16 = 512 / (4 GPUs x 8)
-  mem_parallel_size: 4 # banks column-sharded over the 4 GPUs (Tier 3)
-  distributed:
-    fsdp2:
-      reshard_after_forward: false # O33, ame_optimization_report.md §1.10
-  autocast_bf16: false # bf16 comes from FSDP2's mixed precision
+  # One GPU, micro-batch 4: 4 x 128 = 512 sequences per step ("One GPU" above).
+  gradient_accumulation_steps: 128 # micro-batch 4; 8 runs out of memory on the logits
+  mem_parallel_size: 1 # hand-managed bank path (Tier 2), banks unsharded
+  distributed: null
+  autocast_bf16: true # bf16 comes from autocast instead of FSDP2
 
   # The recipe. Everything not set here is a llama-trainer default:
   #   - AdamW, weight decay 0.1 (the AME banks are exempt);
@@ -95,26 +120,29 @@ trainer:
   bank_lr_ratio: 4.0 # banks at 4 x 2^-8 for the whole schedule (also the default)
   checkpoint:
     save:
-      # Only the final checkpoint is written (interval -1): the backbone sharded
-      # by FSDP2, and each GPU's column shard of the banks. It lands in the job's
-      # cemetery clone, under checkpoint/<job id>/. About 37 GB per checkpoint,
-      # banks and their optimizer state included.
+      # Only the final checkpoint is written (interval -1). It lands in the
+      # job's cemetery clone, under checkpoint/<job id>/. About 37 GB per
+      # checkpoint, banks and their optimizer state included.
       path: checkpoint
 
 infrastructure:
   slurm:
-    gres: gpu:hopper:4 # one whole LEM node; LEM's gres syntax
+    gres: gpu:hopper:1 # LEM's gres syntax
     job-name: std_ame_h20
-    time: "1-00:00:00" # about 14.5 h per run on LEM, plus margin
+    # LEM's limit. The run takes about 50 h, an estimate: 10.67 s/step at
+    # micro-batch 4 on entropy (ame_optimization_report.md §1.22, at the v3 dff,
+    # which v5 has again), +2% for the gate, +4% on LEM and +4% for evals.
+    time: "3-00:00:00"
     exclude: r16-11 # bad GPU (2026-11-06)
   metric_logger:
     project_name: nano-ame
-    name: std_ame_h20_lr8_v4
+    name: std_ame_h20_lr8_v5
     tags:
       - ame
       - h20
       - standard
-      - standard_v4
+      - standard_v5
       - bank_lr4
       - bank_std1e4
       - dff_matched
+      - gate_Aelem_sig

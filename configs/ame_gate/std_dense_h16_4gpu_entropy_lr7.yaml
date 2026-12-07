@@ -1,0 +1,81 @@
+# The standard dense h16 model on 4 GPUs, without a gate, at LR 2^-7, on entropy (4 of
+# h100a's H100s), Maciej, 2026-12-05. The gated dense model did best at 2^-7 (doma3i9b,
+# entropy, final_ce 2.7891), two steps above the ungated model's tuned 2^-9; at the same LR
+# its gate ties the ungated model (documents/notes/ame_attention_gate.md). On recipe v3 the
+# ungated model ran only at 2^-9 (euohd18e, LEM), so this run and its 2^-8 twin ask whether
+# it gains from the higher LRs too. One submit = 1 run.
+#
+# A copy of configs/standard/dense_h16_4gpu.yaml (LEM), flattened as
+# dense_h16_Aelem_sig_4gpu_entropy_lr7.yaml is: that file inherits dense_h16.yaml, and Hydra
+# cannot swap the cluster under it. Only these differ:
+#   - trainer.learning_rate: 7 (LR = 2^-7);
+#   - the cluster: entropy, one H100 node's 4 GPUs (gres as h16_Aelem_sig.yaml), no LEM
+#     exclude, a 6 h limit;
+#   - the final checkpoint on /storage_nvme_3 (h100a only), not in the cemetery: entropy's
+#     $HOME holds the cemetery and is near its 120G quota;
+#   - the run name, job name and tags.
+# Model, data and the rest of training compose to the LEM file's exactly
+# (tests/test_dense_gates.py). It pairs with doma3i9b (gated, 2^-7) on the same hardware,
+# at the same seed.
+defaults:
+  - /base_schema
+  - ../_misc@_here_: default
+  - ../_cluster@_here_: entropy
+  - ../_model/h_balanced@_here_: h16
+  - ../_trainer@_here_: llama
+  - ../_dataset@_here_: fineweb
+  - ../_checkpoints@_here_: none # save.path below switches on the final checkpoint
+  - _self_
+
+common:
+  sequence_length: 2049 # the model sees 2048 = 16 x 128; kept equal to the AME runs
+  batch_size: 512 # sequences per optimizer step = 1,048,576 tokens
+  # Dense attention with RoPE (base 10000), the h_balanced default.
+  attention:
+    type: gqa
+    qk_norm: true # stack-wide switch: l2 per head, learned tau (no weight decay)
+    shift: true # stack-wide switch: KV shift, after QK-norm and before RoPE
+
+compile_blocks_full: true
+
+trainer:
+  gradient_accumulation_steps: 8 # micro-batch 16 = 512 / (4 GPUs x 8), as in the AME run
+  mem_parallel_size: null # dense attention has no banks
+  distributed:
+    fsdp2:
+      # _trainer/llama.yaml's list, which this merges into: the composed block equals
+      # the LEM file's, where dense_h16.yaml first sets distributed to null
+      modules_to_shard:
+        - ${model.embedding._target_}
+        - ${model.encoder.block_fn._target_}
+        - ${model.head._target_}
+      reshard_after_forward: false # O33, ame_optimization_report.md §1.10
+  autocast_bf16: false # bf16 comes from FSDP2's mixed precision
+
+  # The recipe. Everything not set here is a llama-trainer default: AdamW, weight
+  # decay 0.1; cosine schedule, warmup 1% = 76 steps, final LR 10% of peak; eval every
+  # 100 steps on 10 batches; final_ce on the fixed held-out set, 8192 x 2048 tokens.
+  n_steps: 7630 # D = 8B tokens / 1,048,576 tokens per step, rounded up
+  learning_rate: 7 # LR = 2^-7, two steps above dense h16's tuned 2^-9
+  checkpoint:
+    save:
+      path: /storage_nvme_3/mstefaniak/ame_gate_std_dense_h16/lr7 # final checkpoint only
+
+infrastructure:
+  slurm:
+    gres: gpu:h100:4 # entropy's gres syntax
+    job-name: std_dense_h16_4g_ent_lr7
+    time: "0-06:00:00" # the gated 2^-7 run took 3.3 h here
+  metric_logger:
+    project_name: nano-ame
+    name: std_dense_h16_lr7_v3_4gpu_entropy
+    tags:
+      - dense
+      - h16
+      - standard
+      - standard_v3
+      - qk_norm
+      - kv_shift
+      - 4gpu
+      - entropy
+      - lr7
