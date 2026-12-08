@@ -60,6 +60,24 @@ class LossMetrics:
     moe_stats: Optional[torch.Tensor]
 
 
+@define(frozen=True)
+class StagedMetrics:
+    """One step's train metrics, its tensors copied to the host without a sync; read them after `ready`."""
+
+    step: int
+    tokens: int
+    flops: int
+    lr: float
+    bag_size: int
+    # the batch size during batch_size_warmup, else None
+    batch_size: Optional[int]
+    loss: torch.Tensor
+    grad_norm: Optional[torch.Tensor]
+    moe_stats: Optional[torch.Tensor]
+    # None on CPU, where the copies are already done
+    ready: Optional[torch.cuda.Event]
+
+
 class LoopTimers:
     """Section timers for one training-loop iteration, comparable across
     frameworks (the same class is patched into nanoGPT's train.py for the
@@ -160,8 +178,8 @@ class Trainer:
     # trainer.distributed=null, where there is no FSDP2 policy to supply bf16.
     autocast_bf16: bool = False
     # Per-step section timers (LoopTimers) printed as a `timers_ms:` log line;
-    # measurement-only, off by default. The one synchronize per step sits where
-    # the metric logger's .item() already syncs, so step time is unaffected.
+    # measurement-only, off by default. Its synchronize per step is one the loop otherwise
+    # avoids, so timed runs are slower (h12, 2xH100 micro 16: 166 vs 159 ms).
     profile_timers: bool = False
     # Kernel-level profile: torch.profiler (CUDA activity) wrapped around
     # steps 12-13, dumped as one `kprof_us:` line per kernel (self time,
@@ -174,24 +192,13 @@ class Trainer:
     # INSTEAD of compile_model, not on top of it: the traced function already
     # contains the model. Speedup-plan item 2.
     compile_loss: bool = False
-    # Compile ONLY the cross-entropy, leaving the model's compile scope alone.
+    # Compile ONLY the cross-entropy, on fp32 logits as torchtitan does, leaving the model's compile scope alone.
     # Unlike compile_loss this never traces self.model, so it composes with
     # FSDP2 and with regional block compile instead of replacing them.
     #
-    # MEASURED HARMFUL, 2026-11-03 -- do not enable without re-testing. It buys
-    # ~1% step time and 3 GiB, and shifts the loss: over 300 steps at h20 it
-    # sits ABOVE the uncompiled-CE twin in 50 of the last 50 steps, last-50 mean
-    # |dloss| 0.110 against 0.006 for the same run without it
-    # (documents/notes/multigpu_efficiency.md 7.9). A one-directional shift is
-    # not the unbiased noise that fusion and reassociation produce.
-    #
-    # Suspected but NOT confirmed: eager F.cross_entropy accumulates the
-    # log-sum-exp in fp32 even for bf16 inputs, and inductor's own kernel need
-    # not keep that upcast -- which over a 50304-wide vocabulary matters.
-    # Unresolved either way: whether the gradients are worse or only the
-    # reported number is biased. Evaluating both final models under one eager
-    # fp32 loss would settle it. Rejected regardless: the first is worse
-    # training, the second is a metric that lies.
+    # 2026-12-07, h12 profile (300 steps, 2xH100, micro 32): -1.5% step time, -3 GiB, and fp32 final_ce
+    # 0.075 below eager bf16 CE (run-to-run 0.004); not yet checked on a full-length run.
+    # The earlier bf16 compiled CE was harmful (2026-11-03, loss +0.11 at h20; documents/notes/multigpu_efficiency.md 7.9).
     compile_ce: bool = False
 
     # Checkpoint save types this trainer can actually write. Subclasses widen this;
@@ -239,8 +246,11 @@ class Trainer:
         self.loss_averaged_100 = AveMetric(100, "100/train/loss")
         self.time_diff_averaged_100 = AveDiffMetric(100, "100/time", time.time())
 
+        # the step whose train metrics _log_staged writes next
+        self._staged = None
+
         # MFU accounting (src/core/mfu.py). Wall time between successive
-        # log_metrics calls covers one full iteration (optimizer step, data
+        # _stage_metrics calls covers one full iteration (optimizer step, data
         # fetch, forward+backward), just shifted by half a step -- fine for the
         # steady-state windows the audit averages over. Filled lazily: the
         # sequence length is only known once the first batch arrives.
@@ -461,10 +471,11 @@ class Trainer:
             # targets); that is the sequence length the FLOPs count must use.
             self._seq_len_for_flops = batch.shape[-1] // bag_size - 1
             n_chunks = self.gradient_accumulation_steps
+            warmup_batch_size = None
             if self.batch_size_warmup is not None:
                 split = self._warmup_split(step)
                 final_batch_size = self.batch_size_warmup.final_batch_size
-                self.metric_logger.log("train/batch_size", final_batch_size // split)
+                warmup_batch_size = final_batch_size // split
                 # The full batch's micro-batch, in fewer chunks; one chunk below it.
                 n_chunks = max(1, n_chunks // split)
                 # Warmup's batch sizes made compiled graphs dynamic; recompile them static.
@@ -475,14 +486,22 @@ class Trainer:
             with self._timers.gpu("clip"):
                 grad_norm = self.clip_gradient()
 
+            # The previous step's metrics: its kernels are done and this step's are queued, so the GPU never drains.
             with self._timers.host("log"):
-                self.log_metrics(loss_metrics, grad_norm, bag_size)
+                self._log_staged()
 
             with self._timers.gpu("optim"):
                 self._update_expert_biases()
                 with self._rewarmed_lr(step):
                     self.optimizer.step()
                 self.optimizer.zero_grad()
+
+            with self._timers.host("log"):
+                self._stage_metrics(
+                    loss_metrics, grad_norm, bag_size, warmup_batch_size
+                )
+                if self._log_step_now:
+                    self._log_staged()
             self.scheduler.step()
 
             if self.profile_timers:
@@ -521,6 +540,8 @@ class Trainer:
 
             self.metric_logger.flush()
 
+        # A step is still staged when the data ran out before n_steps.
+        self._log_staged()
         if torch.cuda.is_available():
             peak_gib = torch.cuda.max_memory_allocated(self.device) / 2**30
             self.metric_logger.log("train/max_memory_gib", peak_gib)
@@ -724,7 +745,7 @@ class Trainer:
             # Lazily, like _forward_loss_fn above: the save-type test stubs
             # borrow __attrs_post_init__ without the rest of the class.
             self._ce_fn = (
-                torch.compile(type(self)._cross_entropy)
+                torch.compile(type(self)._cross_entropy_fp32)
                 if self.compile_ce
                 else type(self)._cross_entropy
             )
@@ -748,6 +769,11 @@ class Trainer:
             reduction="none",
         )
         return mask_loss.mean()
+
+    @staticmethod
+    def _cross_entropy_fp32(predicted_ids, target_ids):
+        """Cross-entropy on fp32 logits, as torchtitan's compiled loss; compiled, the cast fuses into the softmax."""
+        return Trainer._cross_entropy(predicted_ids.float(), target_ids)
 
     @staticmethod
     def _bag_cross_entropy(predicted_ids, target_ids):
@@ -941,28 +967,78 @@ class Trainer:
         positions = batch.numel() // bag_size * world_size
         self.processed_flops += positions * self._flops_per_token
 
-    def log_metrics(self, loss_metrics: LossMetrics, grad_norm, bag_size):
+    @property
+    def _log_step_now(self) -> bool:
+        """Steps that log heavy metrics, save, evaluate or end the run write their train metrics at once."""
+        return (
+            self.metric_logger.heavy_metrics_this_step
+            or self.step == self.n_steps - 1
+            or self._should_save_checkpoint
+            or self._should_evaluate
+            or self._should_run_downstream_eval
+        )
+
+    def _stage_metrics(
+        self, loss_metrics: LossMetrics, grad_norm, bag_size, batch_size
+    ):
+        """Start this step's scalars on their way to the host; _log_staged logs them, usually a step later."""
+
+        def to_host(tensor):
+            return (
+                None if tensor is None else tensor.detach().to("cpu", non_blocking=True)
+            )
+
+        loss = loss_metrics.reported_loss
+        self._staged = StagedMetrics(
+            step=self.step,
+            tokens=self.processed_tokens,
+            flops=self.processed_flops,
+            lr=self.scheduler.get_last_lr()[0] * self._rewarmup_factor(self.step),
+            bag_size=bag_size,
+            batch_size=batch_size,
+            loss=to_host(loss),
+            grad_norm=to_host(grad_norm),
+            moe_stats=to_host(loss_metrics.moe_stats),
+            ready=torch.cuda.Event() if loss.is_cuda else None,
+        )
+        if self._staged.ready is not None:
+            self._staged.ready.record()
+        # Clocks and counters only, so they log at this step without waiting for its kernels.
         self.metric_logger.set_tokens(self.processed_tokens)
         self.metric_logger.set_flops(self.processed_flops)
-        # Bag loss floors at log(bag_size): own key, kept out of the 100-step average.
-        loss_key = "train/loss" if bag_size == 1 else "train/bag_loss"
-        self.metric_logger.log(loss_key, loss_metrics.reported_loss.item())
-        lr = self.scheduler.get_last_lr()[0] * self._rewarmup_factor(self.step)
-        self.metric_logger.log("train/lr", lr)
-        if grad_norm is not None:
-            self.metric_logger.log("train/grad_norm", grad_norm.item())
-        if loss_metrics.moe_stats is not None:
-            for name, value in zip(MoE.STAT_NAMES, loss_metrics.moe_stats.tolist()):
-                self.metric_logger.log(f"train/moe_{name}", value)
-
-        if bag_size == 1:
-            self.loss_averaged_100.log(
-                self.metric_logger, loss_metrics.reported_loss.item()
-            )
         self.time_diff_averaged_100.log(self.metric_logger, time.time())
         self._log_throughput()
 
-        self.metric_logger.flush_accumulated_metrics()
+    def _log_staged(self):
+        """Log the staged step's train metrics under its own step, tokens and FLOPs, as one W&B row."""
+        staged, self._staged = self._staged, None
+        if staged is None:
+            return
+        if staged.ready is not None:
+            staged.ready.synchronize()
+        ml = self.metric_logger
+        current = (ml.step, ml.tokens, ml.flops)
+        ml.set_step(staged.step)
+        ml.set_tokens(staged.tokens)
+        ml.set_flops(staged.flops)
+        if staged.batch_size is not None:
+            ml.log("train/batch_size", staged.batch_size)
+        # Bag loss floors at log(bag_size): own key, kept out of the 100-step average.
+        loss = staged.loss.item()
+        ml.log("train/loss" if staged.bag_size == 1 else "train/bag_loss", loss)
+        ml.log("train/lr", staged.lr)
+        if staged.grad_norm is not None:
+            ml.log("train/grad_norm", staged.grad_norm.item())
+        if staged.moe_stats is not None:
+            for name, value in zip(MoE.STAT_NAMES, staged.moe_stats.tolist()):
+                ml.log(f"train/moe_{name}", value)
+        if staged.bag_size == 1:
+            self.loss_averaged_100.log(ml, loss)
+        ml.flush_accumulated_metrics()
+        ml.flush()
+        ml.set_step(current[0])
+        ml.set_tokens(current[1])
+        ml.set_flops(current[2])
 
     def _log_throughput(self):
         """step_time, tokens/s and (on a known GPU) MFU, once per step.

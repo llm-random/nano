@@ -45,6 +45,8 @@ def test_the_core_runs_n_loops_times_between_prelude_and_coda():
 
 
 class _NameRecorder:
+    heavy_metrics_this_step = True
+
     def __init__(self):
         self.names = []
 

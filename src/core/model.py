@@ -82,7 +82,11 @@ class Residual(nn.Module):
     def forward(self, x, **layer_kwargs):
         normalized = self.norm(x)
         out = self.layer(normalized, **layer_kwargs)
-        if self.metric_logger is not None:
+        # The disabled call below is a graph break; off heavy-metrics steps the compiled block stays one graph.
+        if (
+            self.metric_logger is not None
+            and self.metric_logger.heavy_metrics_this_step
+        ):
             self._accumulate_intermediate_metrics(x, out)
         return out + x
 
@@ -424,7 +428,7 @@ class RoPEAttention(nn.Module):
         length), so QK-Clip acts slightly early, never late. Elsewhere the logits are computed.
         """
         if q.is_cuda and q.dtype in (torch.bfloat16, torch.float16):
-            # The kernel SDPA picks here, called directly for its logsumexp.
+            # Flash, called directly for its logsumexp.
             output, lse = torch.ops.aten._scaled_dot_product_flash_attention(
                 q, k, v, is_causal=True
             )[:2]
@@ -458,17 +462,21 @@ class RoPEAttention(nn.Module):
 
         v = value_states.view(batch, seq_len, self.kv_heads, -1).transpose(1, 2)
 
-        # Imported lazily: src.core.llama imports AttentionMechanism from this
-        # module, so a top-level import here would be circular.
-        from src.core.llama import repeat_kv
-
-        k = repeat_kv(k, self.q_heads // self.kv_heads)
-        v = repeat_kv(v, self.q_heads // self.kv_heads)
+        # k, v stay on their kv heads: the kernels take GQA (enable_gqa) without a repeat_kv copy.
         if block_mask is not None:
             # Document masking; default scale 1/sqrt(dhead), as SDPA and QK-norm use.
-            attention_output = _flex_attention(q, k, v, block_mask=block_mask)
+            attention_output = _flex_attention(
+                q, k, v, block_mask=block_mask, enable_gqa=self.q_heads != self.kv_heads
+            )
         elif self.qk_clip is not None and self.training:
-            attention_output = self._attention_tracking_max_logits(q, k, v)
+            # Imported lazily: src.core.llama imports AttentionMechanism from this
+            # module, so a top-level import here would be circular.
+            from src.core.llama import repeat_kv
+
+            n_rep = self.q_heads // self.kv_heads
+            attention_output = self._attention_tracking_max_logits(
+                q, repeat_kv(k, n_rep), repeat_kv(v, n_rep)
+            )
         else:
             attention_output = self.attention_mechanism(
                 query=q, key=k, value=v, causal=True
@@ -749,9 +757,15 @@ def attention_mechanism(
     value: torch.Tensor,
     causal: bool,
 ):
-    # https://github.com/pytorch/pytorch/blob/ce503c1b40207dab770c28cbd4568cd9e105277b/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp#L556
+    # cuDNN first, as torchtitan: h12 fwd+bwd on H100/GH200 0.86 ms/layer with GQA vs flash 1.46 with repeat_kv.
     with torch.nn.attention.sdpa_kernel(
-        [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
+        [
+            SDPBackend.CUDNN_ATTENTION,
+            SDPBackend.FLASH_ATTENTION,
+            SDPBackend.EFFICIENT_ATTENTION,
+            SDPBackend.MATH,
+        ],
+        set_priority=True,
     ):
         return F.scaled_dot_product_attention(
             query=query,
@@ -759,6 +773,7 @@ def attention_mechanism(
             value=value,
             attn_mask=None,
             is_causal=causal,
+            enable_gqa=query.shape[-3] != key.shape[-3],
         )
 
 
@@ -780,11 +795,13 @@ def _flex_attention(q, k, v, **kwargs):
     return _COMPILED_FLEX(q, k, v, **kwargs)
 
 
-def _dense_mask_attention(q, k, v, block_mask):
+def _dense_mask_attention(q, k, v, block_mask, enable_gqa):
     """flex_attention's output via SDPA, with block_mask's mask_mod evaluated at every (q, kv) pair."""
     batch, heads, q_len, kv_len = block_mask.shape
     mask = create_mask(block_mask.mask_mod, batch, heads, q_len, kv_len, q.device)
-    return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+    return F.scaled_dot_product_attention(
+        q, k, v, attn_mask=mask, enable_gqa=enable_gqa
+    )
 
 
 _COMPILED_BLOCK_MASK = None

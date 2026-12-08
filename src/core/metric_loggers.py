@@ -18,6 +18,7 @@ class MetricLogger(ABC):
         self.step = 0
         self.tokens = 0
         self.flops = 0
+        self.heavy_metrics_this_step = self._should_log_heavy_metrics
 
     @property
     def _should_log_heavy_metrics(self) -> bool:
@@ -57,6 +58,8 @@ class MetricLogger(ABC):
 
     def set_step(self, step):
         self.step = step
+        # A plain bool for compiled blocks to guard on; the property would trace step and recompile every step.
+        self.heavy_metrics_this_step = self._should_log_heavy_metrics
 
     def set_tokens(self, tokens):
         self.tokens = tokens

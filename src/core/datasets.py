@@ -15,6 +15,10 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+# Docs per tokenizer call; at map's default 1000 each call stalled training 150-300 ms every 24 steps (h12 micro 32).
+TOKENIZE_BATCH_SIZE = 64
+
+
 def take_circular(iterable, start, stop):
     cycle = itertools.cycle(iterable)
     return itertools.islice(cycle, start, stop)
@@ -307,7 +311,9 @@ class FineWebEduDataset(AbstractDataset):
         if shuffle:
             hf_dataset = hf_dataset.shuffle(buffer_size=self.BUFFER_SIZE, seed=seed)
 
-        self.data_generator = hf_dataset.map(tokenize_fn, batched=True)
+        self.data_generator = hf_dataset.map(
+            tokenize_fn, batched=True, batch_size=TOKENIZE_BATCH_SIZE
+        )
 
     def get_infinite_sampler(self):
         epoch = 0
@@ -380,7 +386,9 @@ class C4Dataset(AbstractDataset):
         if shuffle:
             hf_dataset = hf_dataset.shuffle(buffer_size=self.BUFFER_SIZE, seed=seed)
 
-        self.data_generator = hf_dataset.map(tokenize_fn, batched=True)
+        self.data_generator = hf_dataset.map(
+            tokenize_fn, batched=True, batch_size=TOKENIZE_BATCH_SIZE
+        )
 
     def get_infinite_sampler(self):
         epoch = 0
@@ -396,7 +404,7 @@ def collate_wrapper(examples):
 
 
 def _cap_tokenizer_threads(worker_id):
-    # Rust tokenizers otherwise burst onto every core each 1000-doc map batch, stalling training; keep 4 cores per rank.
+    # Rust tokenizers otherwise burst onto every core each map batch, stalling training; keep 4 cores per rank.
     cpus = len(os.sched_getaffinity(0)) // int(os.environ.get("LOCAL_WORLD_SIZE", "1"))
     threads = max(1, (cpus - 4) // torch.utils.data.get_worker_info().num_workers)
     os.environ["RAYON_NUM_THREADS"] = str(threads)
