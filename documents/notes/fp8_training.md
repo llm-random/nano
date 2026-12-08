@@ -2,7 +2,8 @@
 
 Tried 2026-11-30 to 12-08 (line 6) with torchao 0.11 float8 on H100s, FSDP2 and
 `compile_blocks_full`. Not landed: at the sizes we train (up to ~1.5B, h30) it is slower or
-barely faster, and it costs loss. The code stays in the `line6-fp8` worktree.
+barely faster, and it costs loss. The code was not kept: the `line6-fp8` worktree was deleted
+uncommitted, and only its Claude session transcript (`d4794f15`) can rebuild it.
 
 ## Why it doesn't pay
 
